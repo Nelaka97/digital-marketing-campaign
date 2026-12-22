@@ -26,7 +26,7 @@ The app has one shared password (`DASHBOARD_PASSWORD`, user name `leads`). It is
 | --- | --- |
 | `npm run import -- data/leads.json` | Adds leads from a file. Leads that were already imported are left alone. |
 | `npm run check-sites` | Opens each unchecked website and records what is wrong with it. `-- --all` checks every one again. |
-| `python3 scripts/collect_overture.py <release> <file>` | Downloads places from Overture Maps. |
+| `python3 scripts/collect_overture.py <release> data/leads.json` | Collects Riga restaurants and cafes from Overture Maps, ready to import. |
 | `python3 scripts/build_map.py <release>` | Redraws the Riga base map in `lib/riga-map.json`. |
 | `npm test`, `npm run lint`, `npm run typecheck` | Checks. |
 
