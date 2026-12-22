@@ -12,7 +12,7 @@ const queue = await db.select({ id: leads.id, name: leads.name }).from(leads)
 await Promise.all(Array.from({ length: 8 }, async () => {
   for (let l = queue.shift(); l; l = queue.shift()) {
     const r = await runSiteCheck(l.id);
-    console.log(`${r?.status}\t${l.name}\t${r?.findings.join("; ")}`);
+    console.log(`${r?.kept ? "kept" : r?.status}\t${l.name}\t${r?.findings.join("; ")}`);
   }
 }));
 await client.end();

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { analyse, checkSite, classifyFailure } from "../lib/site-check";
+import { analyse, checkSite, classifyFailure, knownDestination, scriptedRedirect } from "../lib/site-check";
 
 const page = (head: string, body: string) => `<html><head><title>Krogs</title>${head}</head><body>${body}${"Ēdienkarte un rezervācijas. ".repeat(10)}</body></html>`;
 const modern = '<meta name="viewport" content="width=device-width"><meta name="description" content="Krogs Rīgā">';
@@ -27,4 +27,13 @@ describe("checkSite", () => {
     expect((await checkSite(u)).findings).toEqual(["Not a public address"]);
   });
   it("handles an address that is not one", async () => expect((await checkSite("http://")).status).toBe("unchecked"));
+});
+
+describe("redirects", () => {
+  it("follows a script on an empty page", () => expect(scriptedRedirect('<script> location = "http://a.lv/lat.php"; </script>')).toBe("http://a.lv/lat.php"));
+  it("follows a meta refresh", () => expect(scriptedRedirect('<meta http-equiv="Refresh" content="0; url=/lv/">')).toBe("/lv/"));
+  it("ignores scripts on a real page", () => expect(scriptedRedirect(page("", '<script>location = "/x"</script>'))).toBeNull());
+  it("knows a social profile is not a website", () => expect(knownDestination("www.facebook.com")?.status).toBe("none"));
+  it("knows a domain seller", () => expect(knownDestination("www.fruits.co")?.status).toBe("down"));
+  it("does not match look-alike hosts", () => expect(knownDestination("notfacebook.com")).toBeNull());
 });

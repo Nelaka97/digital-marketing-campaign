@@ -58,7 +58,7 @@ export function LeadDrawer({ lead, onClose, onMove, onOpen, say, children }: Pro
             <p>{lead.siteCheckedAt ? `Checked ${when(lead.siteCheckedAt)}` : "No check has run yet"}</p>
             {lead.website && <div className="row">
               {/^https?:\/\//i.test(lead.website) && <a className="button" href={lead.website} target="_blank" rel="noreferrer"><ExternalLink aria-hidden size={16} />Open website</a>}
-              <button disabled={checking} data-busy={checking} onClick={() => startCheck(async () => { try { const s = await checkWebsite(lead.id); say(s ? `${lead.name}: ${SITE_LABEL[s].toLowerCase()}` : "This lead has no website"); } catch { say("The check did not finish. Try again."); } })}>
+              <button disabled={checking} data-busy={checking} onClick={() => startCheck(async () => { try { const r = await checkWebsite(lead.id); say(!r ? "Nothing to check. Save the website first." : r.kept ? `${r.reason}. The earlier result stays.` : `${lead.name}: ${SITE_LABEL[r.status].toLowerCase()}`); } catch { say("The check did not finish. Try again."); } })}>
                 <RefreshCw aria-hidden size={16} />{checking ? "Checking, up to 30 seconds" : "Check website now"}</button>
             </div>}
           </section>
@@ -67,11 +67,12 @@ export function LeadDrawer({ lead, onClose, onMove, onOpen, say, children }: Pro
             {lead.facebook && /^https?:\/\//i.test(lead.facebook) && <li><a href={lead.facebook} target="_blank" rel="noreferrer"><ExternalLink aria-hidden size={18} />Facebook page</a></li>}
           </ul>
         </>}
-        <form action={save} key={lead?.updatedAt.toString()}>
+        {/* onSubmit, not action: React empties a form after its action, which would lose the text when a save fails. */}
+        <form onSubmit={(e) => { e.preventDefault(); save(new FormData(e.currentTarget)); }}>
           <label className="wide">Notes<textarea name="notes" rows={4} defaultValue={lead?.notes ?? ""} placeholder="Who you spoke to, what they said" /></label>
           <label className="wide">Name<input name="name" required maxLength={200} defaultValue={lead?.name} /></label>
           {input("phone", "Phone")}{input("email", "Email")}{input("website", "Website")}
-          <label>Website status<select name="siteStatus" defaultValue={lead?.siteStatus ?? "unchecked"}>{SITE_STATUSES.map((s) => <option key={s} value={s}>{SITE_LABEL[s]}</option>)}</select></label>
+          <label>Website status<select name="siteStatus" key={lead?.siteStatus} defaultValue={lead?.siteStatus ?? "unchecked"}>{SITE_STATUSES.map((s) => <option key={s} value={s}>{SITE_LABEL[s]}</option>)}</select></label>
           {input("category", "Type")}{input("address", "Address")}<div className="wide">{input("facebook", "Facebook")}</div>
           <button className="primary" disabled={saving}>{saving ? "Saving" : "Save lead"}</button>
         </form>

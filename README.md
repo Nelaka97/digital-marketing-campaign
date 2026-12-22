@@ -30,6 +30,8 @@ The app has one shared password (`DASHBOARD_PASSWORD`, user name `leads`). It is
 | `python3 scripts/build_map.py <release>` | Redraws the Riga base map in `lib/riga-map.json`. |
 | `npm test`, `npm run lint`, `npm run typecheck` | Checks. |
 
+The database tests run only when `TEST_DATABASE_URL` points to a migrated test database. They add and remove their own rows.
+
 After changing `db/schema.ts`, run `npm run db:generate` and `npm run db:migrate`.
 
 ## How a website is judged
@@ -47,7 +49,7 @@ Two points or more marks it **outdated** (`analyse` in `lib/site-check.ts`).
 | jQuery 1.x | 1 |
 | Almost empty page | 1 |
 
-A dead domain, server error, parked page or certificate warning marks it **down**. If the checker itself could not reach the site, the lead stays **not checked yet**.
+A dead domain, server error, parked or for-sale page, or certificate warning marks it **down**. An address that only forwards to a social profile counts as **no website**. If the check itself could not finish, the lead keeps its last result.
 
 ## Data
 
