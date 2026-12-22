@@ -22,6 +22,10 @@ describe("classifyFailure", () => {
   it("reports a missing domain as down", () => expect(classifyFailure(["ENOTFOUND", "ENOTFOUND"]).status).toBe("down"));
 });
 
+describe("mixed failures", () => {
+  it("does not call a site down when only one try fails to resolve", () => expect(classifyFailure(["ECONNRESET", "ENOTFOUND"]).status).toBe("unchecked"));
+});
+
 describe("checkSite", () => {
   it.each(["http://127.0.0.1:5432", "http://localhost", "http://169.254.169.254/", "http://[::1]/"])("refuses %s", async (u) => {
     expect((await checkSite(u)).findings).toEqual(["Not a public address"]);

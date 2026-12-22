@@ -126,7 +126,8 @@ export function errorCode(e: unknown): string {
 export function classifyFailure(errors: string[]): { status: SiteStatus; findings: string[] } {
   const all = errors.join("\n");
   if (/proxy|tunnel|ENETUNREACH|EAI_AGAIN/i.test(all)) return { status: "unchecked", findings: ["Could not be checked from this network"] };
-  if (/ENOTFOUND/.test(all)) return { status: "down", findings: ["The domain does not lead anywhere"] };
+  // The domain is only gone when both tries say so. One failed lookup can be our own network's.
+  if (/ENOTFOUND/.test(all)) return !errors.every((e) => /ENOTFOUND/.test(e)) ? { status: "unchecked", findings: ["The check gave mixed results, so open it by hand"] } :  { status: "down", findings: ["The domain does not lead anywhere"] };
   if (/CERT|certificate|SELF_SIGNED|ALTNAME/i.test(all)) return { status: "down", findings: ["Browsers block it with a security certificate warning"] };
   if (/ECONNREFUSED|ECONNRESET|socket/i.test(all)) return { status: "down", findings: ["The server refuses connections"] };
   if (/timeout|abort/i.test(all)) return { status: "down", findings: ["The server did not answer within 15 seconds, on two tries"] };
