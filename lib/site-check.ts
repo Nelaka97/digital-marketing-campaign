@@ -79,19 +79,22 @@ const UNFINISHED = /under construction|coming soon|(mājas)?lapa (tiek|ir) (izst
 const SPAM = /\b(casino|kazino|казино|slots?|gacor|judi|togel|sbobet|betting|bet365|1xbet|bahis|maxwin|pin-?up|jackpot|roulette|blackjack|viagra|cialis|porn|escort|sportsbook|baccarat|situs)\b/gi;
 const LOCAL = /latvi|латви|riga\b|rīg|рига|\+?371[\s\d(]|jūrmal|liepāj|jelgav|daugavpil|\biela\b|\.lv\b/i;
 
-/** An address that no longer shows the business: for sale, a server's empty page, or somebody else's site. */
-function takenOver(html: string, finalUrl: string, title: string, description: string, text: string, business?: Business): string | null {
+/** An address that no longer shows the business: for sale, a server's empty page, or a spam site. A page that merely mentions
+ *  neither the business nor Latvia may still be theirs, such as an international brand's, so a person has to look at it. */
+function takenOver(html: string, finalUrl: string, title: string, description: string, text: string, business?: Business): Verdict | null {
+  const down = (finding: string): Verdict => ({ status: "down", findings: [finding] });
+  const unclear = (finding: string): Verdict => ({ status: "unclear", findings: [finding] });
   const top = `${title} ${description} ${text.slice(0, 1500)}`;
-  if (FOR_SALE.test(top)) return "The address shows a parked, suspended or empty page";
-  if (text.length < 1500 && DEFAULT_PAGE.test(top)) return "The address shows only the hosting company's empty page";
+  if (FOR_SALE.test(top)) return down("The address shows a parked, suspended or empty page");
+  if (text.length < 1500 && DEFAULT_PAGE.test(top)) return down("The address shows only the hosting company's empty page");
   if (!business || mentionsBusiness(html, business)) return null;
   const spam = (s: string) => new Set((s.match(SPAM) ?? []).map((w) => w.toLowerCase())).size;
-  if (spam(`${title} ${description}`) >= 2 || spam(`${top} ${text.slice(1500, 6000)}`) >= 3) return "The domain has been taken over by a gambling or spam site";
+  if (spam(`${title} ${description}`) >= 2 || spam(`${top} ${text.slice(1500, 6000)}`) >= 3) return down("The domain has been taken over by a gambling or spam site");
   const letters = text.match(/\p{L}/gu)?.length ?? 0;
   const foreign = text.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Arabic}\p{Script=Hangul}]/gu)?.length ?? 0;
-  if (letters > 100 && foreign / letters > 0.25) return "The domain now shows an unrelated site in another language";
+  if (letters > 100 && foreign / letters > 0.25) return unclear("The site is in another language and does not mention the business, so the domain may have changed hands");
   const others = html.replaceAll(new URL(finalUrl).hostname.replace(/^www\./, ""), ""); // its own address says nothing
-  if (text.length > 600 && !LOCAL.test(others)) return "The address shows a site that mentions neither the business nor Latvia, so the domain has probably changed hands";
+  if (text.length > 600 && !LOCAL.test(others)) return unclear("The site mentions neither the business nor Latvia, so the domain may have changed hands");
   return null;
 }
 
@@ -105,7 +108,7 @@ export function analyse(html: string, finalUrl: string, year = new Date().getFul
   const hit = (points: number, text: string) => { score += points; findings.push(text); };
 
   const taken = takenOver(html, finalUrl, title, meta("description") ?? "", text, business);
-  if (taken) return { status: "down", findings: [taken] };
+  if (taken) return taken;
   if (text.length < 400 && UNFINISHED.test(`${title} ${text}`)) hit(2, "Shows only an \"under construction\" page");
 
   if (finalUrl.startsWith("http:")) hit(2, "No secure connection, so browsers mark it as Not secure");

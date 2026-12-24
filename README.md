@@ -48,11 +48,11 @@ After changing `db/schema.ts`, run `npm run db:generate` and `npm run db:migrate
 | Status | Meaning |
 | --- | --- |
 | No website | Confirmed by a person, or the address only forwards to a social profile. |
-| Website down | Failed on two or three checks at least an hour apart, or shows a parked page or somebody else's site. |
+| Website down | Failed on two or three checks at least an hour apart, or shows a parked page or a spam site. |
 | Outdated | See the points below. |
 | Probably no website | None in the open data, and none with the business's phone or email at its email domain or likely addresses. |
 | Probably closed | The website is dead and the map data also doubts the business is open, or a person found that it closed. |
-| Can't confirm | The site refuses automatic checks, or a person could not settle it. The reason is on the lead. |
+| Can't confirm | The site refuses automatic checks, it mentions neither the business nor Latvia, or a person could not settle it. The reason is on the lead. |
 | Website fine | Nothing to sell, as far as a check can tell. |
 
 ## How a website is judged

@@ -49,7 +49,7 @@ describe("whose page is it", () => {
   const judge = (title: string, body: string, b = krogs) => analyse(`<title>${title}</title>${modern}<body>${body}</body>`, "https://a.lv/", 2026, b);
   it("spots a gambling site on a lapsed domain", () => expect(judge("Situs slot gacor | casino online", "Judi togel ".repeat(80))).toMatchObject({ status: "down", findings: ["The domain has been taken over by a gambling or spam site"] }));
   it("keeps a real hotel that has a casino", () => expect(judge("Zelta Karote casino, slots and jackpot", "Rīga").status).toBe("ok"));
-  it("spots a foreign site without the business or Latvia", () => expect(analyse(`<title>Best shoes</title><a href="https://a.lv/">Home</a>${"Cheap running shoes with free delivery. ".repeat(30)}`, "https://a.lv/", 2026, krogs).status).toBe("down"));
+  it("leaves a foreign site without the business or Latvia to a person", () => expect(analyse(`<title>Best shoes</title><a href="https://a.lv/">Home</a>${"Cheap running shoes with free delivery. ".repeat(30)}`, "https://a.lv/", 2026, krogs).status).toBe("unclear"));
   it("accepts another Latvian page that does not name the business", () => expect(judge("Sākums", "Mēs strādājam Rīgā katru dienu. ".repeat(30))).toMatchObject({ status: "ok", mentions: false }));
   it("spots a server's default page", () => expect(judge("Apache2 Debian Default Page: It works", "").status).toBe("down"));
   it("calls an unfinished page outdated", () => expect(judge("Zelta Karote", "Under construction").status).toBe("outdated"));
