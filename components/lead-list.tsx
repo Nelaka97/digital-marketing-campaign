@@ -10,12 +10,12 @@ export function LeadList({ leads, hover, selected, onHover, onOpen, onMove }: Pr
     <ul className="list">
       {leads.map((l) => (
         <li key={l.id} data-hover={hover === l.id} data-open={selected === l.id} onPointerEnter={() => onHover(l.id)} onPointerLeave={() => onHover(null)}>
-          <i className={`dot ${l.siteStatus}`} />
+          <i className={`bar ${l.siteStatus}`} />
           <div className="who">
             <button className="name" onClick={() => onOpen(l.id)} onFocus={() => onHover(l.id)} onBlur={() => onHover(null)}>{l.name}</button>
             <span>{[l.category, l.address].filter(Boolean).join(", ")}</span>
           </div>
-          <div className="site"><b className={l.siteStatus}>{SITE_LABEL[l.siteStatus]}</b><span>{l.findings[0] ?? l.website?.replace(/^https?:\/\/(www\.)?|\/$/g, "")}</span></div>
+          <div className="site"><b><i className={`dot ${l.siteStatus}`} />{SITE_LABEL[l.siteStatus]}</b><span>{l.findings[0] ?? l.website?.replace(/^https?:\/\/(www\.)?|\/$/g, "")}</span></div>
           <div className="contact"><b>{l.phone ?? "No phone"}</b><span>{l.email ?? "No email"}</span></div>
           <StagePicker lead={l} onMove={onMove} />
         </li>

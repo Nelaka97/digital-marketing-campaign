@@ -50,10 +50,10 @@ export function LeadDrawer({ lead, onClose, onMove, onOpen, say, children }: Pro
         </header>
         {lead && <>
           <div className="track" role="group" aria-label="Stage">
-            {STAGES.map((s) => <button key={s} aria-pressed={s === lead.stage} data-past={STAGES.indexOf(s) < STAGES.indexOf(lead.stage) && lead.stage !== "lost" && s !== "lost"} onClick={() => onMove(lead, s)}>{STAGE_LABEL[s]}</button>)}
+            {STAGES.map((s) => <button key={s} data-stage={s} aria-pressed={s === lead.stage} data-past={STAGES.indexOf(s) < STAGES.indexOf(lead.stage) && lead.stage !== "lost" && s !== "lost"} onClick={() => onMove(lead, s)}>{STAGE_LABEL[s]}</button>)}
           </div>
           <section className={`verdict ${lead.siteStatus}`} aria-live="polite">
-            <h3>{SITE_LABEL[lead.siteStatus]}</h3>
+            <h3><i className="dot" />{SITE_LABEL[lead.siteStatus]}</h3>
             {lead.findings.length > 0 && <ul>{lead.findings.map((f) => <li key={f}>{f}</li>)}</ul>}
             <p>{lead.siteCheckedAt ? `Checked ${when(lead.siteCheckedAt)}` : "No check has run yet"}</p>
             {lead.website && <div className="row">

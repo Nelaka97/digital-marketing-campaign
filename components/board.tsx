@@ -14,7 +14,7 @@ export function Board({ leads, onMove, onOpen, onHover }: { leads: Lead[]; onMov
       {STAGES.map((s) => {
         const cards = leads.filter((l) => l.stage === s);
         return (
-          <section key={s} aria-label={STAGE_LABEL[s]} data-over={over === s && dragged?.stage !== s}
+          <section key={s} id={`stage-${s}`} data-stage={s} aria-label={STAGE_LABEL[s]} data-over={over === s && dragged?.stage !== s}
             onDragOver={(e) => { if (dragged) { e.preventDefault(); setOver(s); } }}
             onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(null); }}
             onDrop={(e) => { e.preventDefault(); if (dragged) onMove(dragged, s); done(); }}>
