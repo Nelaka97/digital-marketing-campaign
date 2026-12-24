@@ -39,6 +39,10 @@ export const leads = pgTable("leads", {
   siteCheckedAt: at("site_checked_at"),
   /** A person set the verdict, so automatic checks leave it alone. */
   siteByHand: boolean("site_by_hand").notNull().default(false),
+  /** Did a person see signs that the business is running? Null means that nobody has looked. It never changes the website verdict. */
+  active: boolean(),
+  /** What showed it, such as "last post Dec 2026". */
+  activity: text(),
   stage: stage().notNull().default("new"),
   notes: text(),
   createdAt: at("created_at").notNull().defaultNow(),

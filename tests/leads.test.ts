@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { SiteResult } from "../lib/site-check";
-import { why } from "../lib/strength";
+import { grade, why } from "../lib/strength";
 
 const url = process.env.TEST_DATABASE_URL;
 if (url) process.env.DATABASE_URL = url;
@@ -140,6 +140,19 @@ describe.skipIf(!url)("leads in the database", async () => {
     expect(rows.map((l) => l.name)).toEqual(["none", "old", "maybe, sure", "only http", "maybe, closed", "fine"]);
     expect(rows.map(why)).toEqual(["Has no website, no contact details", "3 signs of an old site, no contact details", "No website found, phone and email", `${http}, no contact details`, "No website found, phone only, may be closed", null]);
     expect(await countLeads({ city: "Rangpils", site: "leads" })).toMatchObject({ shown: 3 });
+  });
+  it("ranks a dead website by whether the business is active", async () => {
+    const add = async (name: string, v: object) => made.push((await db.insert(leads).values({ source: "test", name, city: "Aktpils", phone: "1", email: "a@b.lv", confidence: 1, ...v }).returning({ id: leads.id }))[0].id);
+    await add("dead, quiet", { siteStatus: "down", active: false });
+    await add("dead", { siteStatus: "down" });
+    await add("dead, active", { siteStatus: "down", active: true });
+    await add("a none", { siteStatus: "none", confidence: 0.9 });
+    await add("b none", { siteStatus: "none", confidence: 0.95 });
+    await add("c none", { siteStatus: "none", facebook: "https://facebook.com/c", confidence: 0.9 });
+    const rows = await listLeads({ city: "Aktpils" }, 10);
+    expect(rows.map((l) => l.name)).toEqual(["c none", "b none", "a none", "dead, active", "dead", "dead, quiet"]);
+    expect(rows.slice(3).map((l) => [grade(l), why(l)])).toEqual([
+      ["Strong", "Its website does not work, phone and email, seen active"], ["Good", "Its website does not work, phone and email, check that it is still open"], ["Weak", "Its website does not work, phone and email, no sign of activity"]]);
   });
   it("wants more than an address or one shared word in another category", async () => {
     const [p] = await db.insert(leads).values({ source: "test", name: "Hotel Felicita", sector: "hotels", city: "Rangpils", website: "https://hotelfelicita.test", siteStatus: "ok" }).returning();

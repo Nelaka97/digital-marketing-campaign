@@ -1,7 +1,7 @@
 /** npm run check-sites                 Opens every website that was never checked, then looks for a website for every lead without one.
  *  npm run check-sites -- --retry      Opens again the sites that failed, once an hour has passed since their last check.
  *  npm run check-sites -- --all        Checks every lead again, also those with a result, for use after a change to the checker. Verdicts set by a person stay.
- *  Add --city=Rīga or --sector=cars to do a part, or --at-once=8 to go slower than the usual 16 sites at a time.
+ *  Add --city=Rīga, --sector=cars or --ids=12,34 to do a part, or --at-once=8 to go slower than the usual 16 sites at a time.
  *  It can be stopped at any time: each result is saved at once, and the next run carries on from there. */
 import { and, asc, eq, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
 process.env.UV_THREADPOOL_SIZE ??= "32"; // name lookups use these threads
@@ -15,7 +15,9 @@ const { report } = await import("./report");
 const option = (name: string) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split("=")[1];
 const flag = (name: string) => process.argv.includes(`--${name}`);
 const city = option("city"), sector = option("sector"), atOnce = Number(option("at-once") ?? 16);
-const part = and(eq(leads.siteByHand, false), city ? eq(leads.city, city) : undefined, sector ? eq(leads.sector, sector) : undefined);
+const only = option("ids")?.split(/[\s,]+/).filter(Boolean).map(Number);
+if (only?.some((n) => !Number.isInteger(n))) throw new Error("--ids takes lead numbers, such as --ids=12,34");
+const part = and(eq(leads.siteByHand, false), only ? inArray(leads.id, only) : undefined, city ? eq(leads.city, city) : undefined, sector ? eq(leads.sector, sector) : undefined);
 const random = sql`md5(${leads.id}::text)`; // spreads the sites of one hosting company over the run
 
 type Job = { id: number; host: string; run: typeof runSiteCheck | ((id: number) => ReturnType<typeof runSiteSearch>) };

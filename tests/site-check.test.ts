@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { analyse, checkSite, classifyFailure, knownDestination, likelyHosts, mentionsBusiness, robotCheck, scriptedRedirect, showsContact } from "../lib/site-check";
 
 const page = (head: string, body: string) => `<html><head><title>Krogs</title>${head}</head><body>${body}${"Ēdienkarte un rezervācijas. ".repeat(10)}</body></html>`;
@@ -74,4 +74,41 @@ describe("does a site list this place", () => {
   const place = { name: "Terion", phone: null, email: null, address: "A. Čaka 124" };
   it("finds the street and number", () => expect(showsContact("<p>A.Čaka iela 124, Rīga</p>", place)).toBe(true));
   it("wants the same number", () => expect(showsContact("<p>A. Čaka iela 12</p><p>Čaka 1240</p>", place)).toBe(false));
+});
+
+describe("where an address leads", () => {
+  const hotel = { name: "Fontana Valhalla", phone: null, email: null };
+  /** Answers with a page, or with a redirect when the text is an address. Anything else is a 404. */
+  const serve = (pages: Record<string, string>) => {
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", async (u: URL | string) => {
+      asked.push(String(u));
+      const hit = pages[String(u)];
+      return !hit ? new Response("Not found", { status: 404 }) : hit.startsWith("http") ? new Response(null, { status: 302, headers: { location: hit } }) : new Response(hit);
+    });
+    return asked;
+  };
+  afterEach(() => { vi.unstubAllGlobals(); });
+  it("looks at the front page when a listed subpage forwards to a booking site", async () => {
+    serve({ "https://fontana.test/en": "https://www.booking.com/x", "https://fontana.test/": page(modern, "Fontana Valhalla") });
+    expect(await checkSite("https://fontana.test/en", hotel)).toMatchObject({ status: "ok", finalUrl: "https://fontana.test/" });
+  });
+  it("keeps the forward when the front page is no better", async () => {
+    serve({ "https://fontana.test/en": "https://www.booking.com/x" });
+    expect(await checkSite("https://fontana.test/en", hotel)).toMatchObject({ status: "none", findings: ["The address only forwards to booking.com"] });
+  });
+  it("does not try www in front of a site builder's subdomain", async () => {
+    const asked = serve({});
+    expect(await checkSite("https://night.mozello.test/", hotel)).toMatchObject({ findings: ["The home page returns error 404"] });
+    expect(asked.some((u) => u.includes("www."))).toBe(false);
+  });
+  it("does not call a forward to somebody else's site fine", async () => {
+    serve({ "https://bodite.test/": "https://blusa.test/", "https://blusa.test/": page(modern, "Tirgus Rīgā") });
+    expect(await checkSite("https://bodite.test/", { ...hotel, name: "Bodīte" })).toMatchObject({ status: "unclear", findings: ["The address forwards to blusa.test, which does not mention the business"] });
+  });
+  it("accepts a forward to the same name elsewhere, or to a site that names the business", async () => {
+    serve({ "https://bodite.test/": "https://bodite.example/", "https://bodite.example/": page(modern, "Rīga"), "https://old.test/": "https://new.test/", "https://new.test/": page(modern, "Bodīte") });
+    expect((await checkSite("https://bodite.test/", { ...hotel, name: "Bodīte" })).status).toBe("ok");
+    expect((await checkSite("https://old.test/", { ...hotel, name: "Bodīte" })).status).toBe("ok");
+  });
 });

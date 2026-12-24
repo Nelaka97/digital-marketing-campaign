@@ -11,7 +11,7 @@ const blank = z.string().trim().max(5000).transform((v) => v || null);
 const Form = z.object({
   name: z.string().trim().min(1).max(200), sector: blank, city: blank,
   category: blank, address: blank, phone: blank, email: blank, website: blank, facebook: blank, notes: blank,
-  siteStatus: z.enum(SITE_STATUSES),
+  siteStatus: z.enum(SITE_STATUSES), active: z.enum(["", "yes", "no"]).transform((v) => (v ? v === "yes" : null)), activity: blank,
 });
 
 export async function setStage(id: number, stage: string) {

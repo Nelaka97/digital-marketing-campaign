@@ -49,7 +49,7 @@ export function LeadDrawer({ id, start, onClose, onMove, onOpen, onChange, say, 
     try { const saved = await saveLead(id ?? null, form); say(`${form.get("name")} saved`); if (id) await changed(); else { onChange(); onOpen(saved); } }
     catch { say("Not saved. Check the fields and try again."); }
   });
-  const input = (name: "phone" | "email" | "website" | "facebook" | "category" | "address", label: string) => (
+  const input = (name: "phone" | "email" | "website" | "facebook" | "activity" | "category" | "address", label: string) => (
     <label>{label}<input name={name} defaultValue={lead?.[name] ?? ""} /></label>
   );
   const contact = (value: string | null | undefined, Icon: typeof Phone, href: string) => value && (
@@ -74,6 +74,8 @@ export function LeadDrawer({ id, start, onClose, onMove, onOpen, onChange, say, 
           </div>
           <section className={`verdict ${lead.siteStatus}`} aria-live="polite">
             <h3><i className="dot" />{SITE_LABEL[lead.siteStatus]}{grade(lead) && <em className="grade" data-grade={grade(lead)}>{grade(lead)}</em>}</h3>
+            {lead.active !== null && <p><b>{lead.active ? "Seen active" : "No sign of activity"}</b>{lead.activity && `: ${lead.activity}`}</p>}
+            {lead.active === null && lead.siteStatus === "down" && <p><b>Check that it is still open</b>, for example on its Facebook page, and note it below.</p>}
             {lead.findings.length > 0 && <ul>{lead.findings.map((f) => <li key={f}>{f}</li>)}</ul>}
             <p>{lead.siteCheckedAt ? `Checked ${when(lead.siteCheckedAt)}` : "No check has run yet"}{lead.siteByHand && ". Set by a person, so automatic checks leave it alone"}{lead.confidence !== null && lead.confidence < 0.7 && ". The map data is not sure that this business is still open"}</p>
             <div className="row">
@@ -94,6 +96,8 @@ export function LeadDrawer({ id, start, onClose, onMove, onOpen, onChange, say, 
           <label className="wide">Name<input name="name" required maxLength={200} defaultValue={lead?.name} /></label>
           {input("phone", "Phone")}{input("email", "Email")}{input("website", "Website")}
           <label>Website status<select name="siteStatus" key={lead?.siteStatus} defaultValue={lead?.siteStatus ?? "unchecked"}>{SITE_STATUSES.map((s) => <option key={s} value={s}>{SITE_LABEL[s]}</option>)}</select></label>
+          <label>Still in business<select name="active" defaultValue={lead?.active == null ? "" : lead.active ? "yes" : "no"}><option value="">Not looked at</option><option value="yes">Active</option><option value="no">No sign of activity</option></select></label>
+          {input("activity", "Last sign of activity")}
           <label>City<select name="city" defaultValue={(lead ? lead.city : start.city) ?? ""}><option value="">None</option>{[...new Set([...CITY_NAMES, ...(lead?.city ? [lead.city] : [])])].map((c) => <option key={c}>{c}</option>)}</select></label>
           <label>Category<select name="sector" defaultValue={(lead ? lead.sector : start.sector) ?? ""}><option value="">None</option>{SECTORS.map((k) => <option key={k} value={k}>{SECTOR_LABEL[k]}</option>)}</select></label>
           {input("category", "Type")}{input("address", "Address")}<div className="wide">{input("facebook", "Facebook")}</div>

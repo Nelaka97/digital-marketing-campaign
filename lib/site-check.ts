@@ -237,6 +237,8 @@ export function classifyFailure(errors: string[], dns: Lookup | null = null): Ve
   return wait("The check failed for an unknown reason", 3, "unclear");
 }
 
+/** The part of a host name that is registered, such as a.lv in shop.a.lv. */
+const domainOf = (host: string) => host.split(".").slice(/\.(com?|org|net)\.\w\w$/.test(host) ? -3 : -2).join(".");
 const twin = (host: string) => (host.startsWith("www.") ? host.slice(4) : `www.${host}`);
 
 /** Opens a site the way a visitor might: https, then with or without www, then http, then its front page if a listed subpage is gone. */
@@ -245,31 +247,46 @@ export async function checkSite(address: string, business?: Business): Promise<S
   try { u = new URL(/^https?:\/\//i.test(address) ? address : `https://${address}`); }
   catch { return { status: "unlisted", findings: ["The listed website address is not valid"], httpStatus: null, finalUrl: null }; }
   const at = (scheme: string, host: string, path = true) => { const v = new URL(u); v.protocol = scheme; v.hostname = host; if (!path) { v.pathname = "/"; v.search = ""; } return v.href; };
-  const host = u.hostname, other = isIP(host) ? host : twin(host);
+  const host = u.hostname, other = isIP(host) || (!host.startsWith("www.") && host !== domainOf(host)) ? host : twin(host); // name.mozello.lv has no www
   const deep = u.pathname !== "/";
   const tries = [...new Set([at("https:", host), at("https:", other), at("http:", host), at("http:", other), ...(deep ? [at("https:", host, false), at("http:", host, false)] : [])])];
   const errors: string[] = [];
-  let httpStatus: number | null = null, slow = 0;
+  let httpStatus: number | null = null, slow = 0, forward: SiteResult | null = null;
   for (const url of tries) {
     if (slow >= 2) break;
+    if (forward && new URL(url).pathname !== "/") continue; // the listed page leads to a profile, so only the front page is left to see
     try {
       const r = await get(url);
       const base = { httpStatus: r.status, finalUrl: r.url };
-      if (r.known || r.status === null) return { ...base, ...(r.known ?? { status: "unchecked", findings: [] }) };
+      if (r.known || r.status === null) {
+        const known: SiteResult = { ...base, ...(r.known ?? { status: "unchecked", findings: [] }) };
+        if (!deep || forward || known.status !== "none") return forward ?? known;
+        forward = known; continue;
+      }
+      if (forward && r.status !== 200) continue;
       if ([401, 403, 405, 406, 407, 429].includes(r.status)) return { ...base, status: "unclear", findings: [REFUSES], refused: true };
       const robots = robotCheck(r.html, r.url); // these often come with an error code
       if (robots) return { ...base, ...robots };
       if (r.status >= 400) { httpStatus = r.status; errors.push(`HTTP ${r.status}`); continue; }
       const verdict = analyse(r.html, r.url, undefined, business);
+      if (forward) {
+        if (!["ok", "outdated"].includes(verdict.status) || (business && !verdict.mentions)) continue;
+        verdict.findings.push("The listed page forwards elsewhere, but the front page is a working site");
+      }
+      const from = domainOf(host), to = domainOf(new URL(r.url).hostname);
+      if (business && from !== to && from.split(".")[0] !== to.split(".")[0] && !verdict.mentions && ["ok", "outdated"].includes(verdict.status))
+        return { ...base, status: "unclear", findings: [`The address forwards to ${to}, which does not mention the business`], mentions: false };
       if (new URL(url).hostname !== host && errors.length && verdict.status !== "down")
         verdict.findings.push(`Opens only ${other.startsWith("www.") ? "with" : "without"} www in front, so the listed address fails`);
       return { ...base, ...verdict };
     } catch (e) {
       if (e instanceof RefusedAddress) return { status: "unlisted", findings: ["The listed website address does not lead to a public site"], httpStatus: null, finalUrl: null };
+      if (forward) continue;
       errors.push(errorCode(e));
       if (/timeout|abort/i.test(errors.at(-1)!)) slow++;
     }
   }
+  if (forward) return forward;
   const dns = errors.some((e) => /ENOTFOUND/.test(e)) && !errors.some((e) => /HTTP \d|CERT|ALTNAME|ECONN/i.test(e))
     ? await publicLookup(host).then(async (a) => (a === "gone" && other !== host ? publicLookup(other) : a)) : null;
   return { ...classifyFailure(errors, dns), httpStatus, finalUrl: null };
