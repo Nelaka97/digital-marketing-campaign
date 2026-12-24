@@ -1,5 +1,5 @@
 /** npm run check-sites                 Opens every website that was never checked, then looks for a website for every lead without one.
- *  npm run check-sites -- --retry      Opens again the sites that failed, once an hour has passed since their last check.
+ *  npm run check-sites -- --retry      Opens again the sites that failed, once an hour has passed since their last check, and those without a check.
  *  npm run check-sites -- --all        Checks every lead again, also those with a result, for use after a change to the checker. Verdicts set by a person stay.
  *  npm run check-sites -- --search     Looks again for a website for the leads that have none, for use after a change to the search.
  *  Add --before=2026-12-24T10:30 to skip leads that were checked since then. With it, a stopped --all or --search run carries on.
@@ -29,12 +29,12 @@ type Job = { id: number; host: string; run: typeof runSiteCheck | ((id: number) 
 const hostOf = (w: string | null) => (w ?? "").replace(/^\w+:\/\//, "").replace(/^www\./, "").split("/")[0].toLowerCase();
 // Branches look for their parent again. If the run stops halfway, the usual command finishes them.
 if (flag("all")) await db.update(leads).set({ siteOf: null, website: null, siteStatus: "unlisted", siteCheckedAt: null, findings: [] }).where(and(part, isNotNull(leads.siteOf)));
-// An address guessed from the email was removed when its page did not mention the business. Judge that page again too.
+// An address guessed from the email was removed when it did not work or its page did not mention the business. Judge that page again too.
 if (flag("all")) await db.update(leads).set({ website: sql`'https://' || lower(split_part(${leads.email}, '@', 2))`, websiteGuessed: true, siteStatus: "unchecked", siteCheckedAt: null, findings: [] })
-  .where(and(part, isNull(leads.website), sql`${leads.email} like '%_@_%._%'`, sql`exists (select 1 from unnest(${leads.findings}) f where f like 'No website listed. Its email is at %')`));
+  .where(and(part, isNull(leads.website), sql`${leads.email} like '%_@_%._%'`, sql`exists (select 1 from unnest(${leads.findings}) f where f like 'No website listed. Its email is at %' or f like 'No website listed, and its email domain %')`));
 const sites = flag("search") ? [] : await db.select({ id: leads.id, website: leads.website }).from(leads).where(and(part, isNotNull(leads.website), isNull(leads.siteOf),
   flag("all") ? undefined : eq(leads.siteStatus, "unchecked"),
-  flag("retry") ? lt(leads.siteCheckedAt, new Date(Date.now() - 3_600_000)) : flag("all") ? undefined : isNull(leads.siteCheckedAt))).orderBy(asc(random));
+  flag("retry") ? or(isNull(leads.siteCheckedAt), lt(leads.siteCheckedAt, new Date(Date.now() - 3_600_000))) : flag("all") ? undefined : isNull(leads.siteCheckedAt))).orderBy(asc(random));
 const missing = flag("retry") ? [] : await db.select({ id: leads.id }).from(leads)
   .where(and(part, isNull(leads.website), inArray(leads.siteStatus, ["unchecked", "unlisted"]), flag("all") || flag("search") ? undefined : isNull(leads.siteCheckedAt))).orderBy(asc(random));
 const queue: Job[] = [...sites.map((l) => ({ id: l.id, host: hostOf(l.website), run: runSiteCheck })), ...missing.map((l) => ({ id: l.id, host: "", run: (id: number) => runSiteSearch(id) }))];

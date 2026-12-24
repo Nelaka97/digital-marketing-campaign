@@ -107,6 +107,75 @@ describe("looking for an unlisted website", () => {
   });
 });
 
+describe("cookies and circles", () => {
+  const place = { name: "Bodīte", phone: "+37122000001", email: null };
+  const redirect = (to: string, ...cookies: string[]) => new Response(null, { status: 302, headers: [["location", to], ...cookies.map((c): [string, string] => ["set-cookie", c])] });
+  const serve = (answer: (url: URL, cookie: string) => Response) => {
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", async (u: URL | string, init?: RequestInit) => {
+      const cookie = new Headers(init?.headers).get("cookie") ?? "";
+      if (String(u).startsWith("https://dns.google/")) return Response.json({ Status: 0, Answer: [{ type: 1 }] });
+      asked.push(`${u} ${cookie}`.trim());
+      return answer(new URL(u), cookie);
+    });
+    return asked;
+  };
+  afterEach(() => { vi.unstubAllGlobals(); });
+  it("opens a site that sets a cookie and forwards to itself", async () => {
+    serve((u, cookie) => (cookie === "a=1; b=2" ? new Response(page(modern, "Bodīte")) : redirect(u.href, "a=1; Path=/; HttpOnly", "b=2; expires=Fri, 01 Jan 2100 00:00:00 GMT")));
+    expect((await checkSite("https://bodite.test/", place)).status).toBe("ok");
+  });
+  it("sends a cookie only to the site that set it, and forgets it after the visit", async () => {
+    const asked = serve((u) => (u.hostname === "bodite.test" ? redirect("https://www.bodite.test/", "own=1", "all=1; Domain=bodite.test", "bad=1; Domain=other.test", "old=1; Max-Age=0")
+      : u.hostname === "www.bodite.test" ? redirect("https://bodite.example/") : new Response(page(modern, "Bodīte"))));
+    await checkSite("https://bodite.test/", place); await checkSite("https://bodite.test/", place);
+    const once = ["https://bodite.test/", "https://www.bodite.test/ all=1", "https://bodite.example/"];
+    expect(asked).toEqual([...once, ...once]);
+  });
+  it("does not call a site that forwards in a circle down", async () => {
+    const asked = serve((u) => (u.hostname.startsWith("www.") ? new Response("", { status: 404 }) : redirect(u.href)));
+    expect(await checkSite("https://bodite.test/", place)).toMatchObject({ status: "unchecked", findings: ["The site keeps forwarding in a circle"], settle: { status: "unclear", checks: 3 } });
+    expect(asked).toHaveLength(4);
+  });
+  it("finds a phone at the end of a very long page", async () => {
+    vi.mocked(lookup).mockResolvedValue([{ address: "93.184.216.34", family: 4 }] as never);
+    serve(() => new Response(`<html>${"<p>Preces un cenas</p>\n".repeat(150_000)}<a href="tel:+37122000001">22 000 001</a></html>`));
+    expect((await findSite({ ...place, name: "Bodīte" })).website).toBe("https://bodite.lv");
+    vi.mocked(lookup).mockRejectedValue(Object.assign(new Error("no such name"), { code: "ENOTFOUND" }));
+  });
+});
+
+describe("a failure that looks like our own network's", () => {
+  const fail = (site: string, dns: (name: string) => object | null) => vi.stubGlobal("fetch", async (u: URL | string) => {
+    const url = new URL(u);
+    if (url.hostname !== "dns.google") throw new TypeError("fetch failed", { cause: Object.assign(new Error(site), { code: site }) });
+    const answer = dns(url.searchParams.get("name")!);
+    if (!answer) throw new TypeError("fetch failed");
+    return Response.json(answer);
+  });
+  const found = { Status: 0, Answer: [{ type: 1 }] };
+  afterEach(() => { vi.unstubAllGlobals(); });
+  it("stays our own while this machine is offline", async () => {
+    fail("ENETUNREACH", () => null);
+    expect(await checkSite("https://bodite.test/")).toMatchObject({ status: "unchecked", offline: true });
+  });
+  it("is the site's when this machine is online", async () => {
+    fail("ENETUNREACH", () => found);
+    const r = await checkSite("https://bodite.test/");
+    expect(r).toMatchObject({ status: "unchecked", findings: ["The site cannot be reached, although this machine is online"], settle: { status: "unclear", checks: 3 } });
+    expect(r.offline).toBeUndefined();
+  });
+  it("names a fault in the domain", async () => {
+    fail("EAI_AGAIN", (name) => (name === "dns.google" ? found : { Status: name.startsWith("gone") ? 3 : 2 }));
+    expect(await checkSite("https://gone.test/")).toMatchObject({ findings: ["The domain does not lead anywhere"], settle: { status: "down", checks: 2 } });
+    expect(await checkSite("https://bodite.test/")).toMatchObject({ findings: ["The domain has a fault in its settings, so the site cannot be found"], settle: { status: "down", checks: 3 } });
+  });
+  it("stays our own when a proxy refuses", async () => {
+    fail("Proxy response (403) !== 200 when HTTP Tunneling", () => found);
+    expect((await checkSite("https://bodite.test/")).offline).toBe(true);
+  });
+});
+
 describe("where an address leads", () => {
   const hotel = { name: "Fontana Valhalla", phone: null, email: null };
   /** Answers with a page, or with a redirect when the text is an address. Anything else is a 404. */

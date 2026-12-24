@@ -160,7 +160,7 @@ export async function runSiteCheck(id: number, check: (url: string, business: Bu
     const shut = !!r.refused; // it answers, but nobody could read it
     if (now.websiteGuessed && status !== "unchecked" && !shut && !((status === "ok" || status === "outdated") && r.mentions)) {
       website = null;
-      findings = [status === "ok" || status === "outdated" || status === "unclear" ? `No website listed. Its email is at ${domain}, which is a site that does not mention it` : `No website listed, and its email domain ${domain} has no working website`];
+      findings = [!r.settle && (status === "ok" || status === "outdated" || status === "unclear") ? `No website listed. Its email is at ${domain}, which is a site that does not mention it` : `No website listed, and its email domain ${domain} has no working website`];
       status = "unlisted";
     }
     await tx.update(leads).set({ siteStatus: status, findings, website, websiteGuessed: now.websiteGuessed && status === "unchecked", siteCheckedAt: new Date() }).where(eq(leads.id, id));

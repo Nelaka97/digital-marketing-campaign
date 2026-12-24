@@ -27,7 +27,7 @@ The app has one shared password (`DASHBOARD_PASSWORD`, user name `leads`). It is
 | `python3 scripts/collect_overture.py <release> data` | Collects businesses from Overture Maps into one file per city, ready to import. |
 | `npm run import -- data/riga.json ...` | Adds the new ones. A business that is already there keeps its stage, notes, website and verdict. |
 | `npm run check-sites` | Opens each unchecked website, and looks for a website for each lead without one. Stop it at any time and run it again to carry on. |
-| `npm run check-sites -- --retry` | Opens the failing sites again, an hour or more after their last check. |
+| `npm run check-sites -- --retry` | Opens the failing sites again, an hour or more after their last check, and those whose check never finished. |
 | `npm run check-sites -- --all --sector=pets` | Checks leads again that already have a result, after a change to the checker. Use `--city=Rīga` or `--ids=12,34` for another part, or neither for all of them. Verdicts you set by hand stay. |
 | `npm run check-sites -- --search --before=2026-12-24T10:30` | Looks again for a website for each "Probably no website" lead that was not checked since that time. Run it again to carry on. |
 | `npm run report -- data/leads.csv` | Counts leads by city, category and status. With a file name, also writes the ones worth a pitch, the strongest first. Confirmed leads and "Probably no website" are counted apart. |

@@ -20,7 +20,9 @@ const REFUSES = "The site is online but refuses automatic checks, so its age cou
 type Verdict = Pick<SiteResult, "status" | "findings" | "settle" | "offline" | "mentions" | "refused">;
 
 const TIMEOUT = 15_000;
-const MAX_BYTES = 2_000_000;
+const MAX_BYTES = 6_000_000;
+/** When a page this long breaks off, the part that arrived is enough to judge it. */
+const ENOUGH_BYTES = 2_000_000;
 
 /** The parts of a page that the scoring looks at. */
 function read(html: string) {
@@ -171,19 +173,44 @@ function decode(bytes: Buffer, type: string | null) {
   try { return new TextDecoder(label ?? "utf-8").decode(bytes); } catch { return bytes.toString("utf8"); }
 }
 
+/** The cookies of one visit. Some sites set a cookie, forward to the same address and look for it there. */
+function cookieJar() {
+  const jar = new Map<string, { pair: string; host: string; wide: boolean; secure: boolean }>();
+  return {
+    store(url: URL, headers: Headers) {
+      for (const line of headers.getSetCookie()) {
+        const [pair, ...rest] = line.split(";").map((x) => x.trim()), name = pair.split("=")[0];
+        const attrs = new Map(rest.map((x) => { const i = x.indexOf("="); return i < 0 ? [x.toLowerCase(), ""] : [x.slice(0, i).trim().toLowerCase(), x.slice(i + 1).trim()]; }));
+        const host = attrs.get("domain")?.replace(/^\./, "").toLowerCase() || url.hostname;
+        if (!name || !pair.includes("=") || !host.includes(".") || (host !== url.hostname && !url.hostname.endsWith(`.${host}`))) continue;
+        const over = attrs.has("max-age") ? Number(attrs.get("max-age")) <= 0 : Date.parse(attrs.get("expires") ?? "") <= Date.now();
+        if (over) jar.delete(`${host} ${name}`);
+        else jar.set(`${host} ${name}`, { pair, host, wide: !!attrs.get("domain"), secure: attrs.has("secure") });
+      }
+    },
+    /** What a browser would send to this address. */
+    header: (url: URL) => [...jar.values()].filter((c) => (c.host === url.hostname || (c.wide && url.hostname.endsWith(`.${c.host}`))) && (!c.secure || url.protocol === "https:")).map((c) => c.pair).join("; "),
+  };
+}
+
 async function get(start: string) {
-  const signal = AbortSignal.timeout(TIMEOUT);
+  const signal = AbortSignal.timeout(TIMEOUT), cookies = cookieJar(), seen = new Set<string>();
   let url = new URL(start);
-  for (let hop = 0; hop < 6; hop++) {
+  for (let hop = 0; hop < 10; hop++) {
     const known = hop > 0 ? knownDestination(url.hostname) : null;
     if (known) return { status: null, url: url.href, html: "", known };
     await assertPublic(url);
-    const res = await fetch(url, { redirect: "manual", signal, headers: { "user-agent": "Mozilla/5.0 (compatible; website-check)", accept: "text/html", "accept-language": "lv,en;q=0.8" } });
+    const cookie = cookies.header(url), visit = `${url.href} ${cookie}`;
+    if (seen.has(visit)) break; // the same question gets the same answer
+    seen.add(visit);
+    const res = await fetch(url, { redirect: "manual", signal, headers: { "user-agent": "Mozilla/5.0 (compatible; website-check)", accept: "text/html", "accept-language": "lv,en;q=0.8", ...(cookie && { cookie }) } });
+    cookies.store(url, res.headers);
     const next = res.headers.get("location");
     if (res.status >= 300 && res.status < 400 && next) { await res.body?.cancel(); url = new URL(next, url); continue; }
     const chunks: Uint8Array[] = [];
     let size = 0;
-    if (res.body) for await (const c of res.body as unknown as AsyncIterable<Uint8Array>) { chunks.push(c); if ((size += c.length) > MAX_BYTES) break; }
+    try { if (res.body) for await (const c of res.body as unknown as AsyncIterable<Uint8Array>) { chunks.push(c); if ((size += c.length) > MAX_BYTES) break; } }
+    catch (e) { if (size < ENOUGH_BYTES) throw e; }
     const html = decode(Buffer.concat(chunks), res.headers.get("content-type"));
     const jump = res.ok && !robotCheck(html, url.href) ? scriptedRedirect(html) : null;
     const target = jump && URL.canParse(jump, url) ? new URL(jump, url) : null;
@@ -225,6 +252,7 @@ export function classifyFailure(errors: string[], dns: Lookup | null = null): Ve
   const all = errors.join("\n");
   const wait = (finding: string, checks: number, status: SiteStatus = "down"): Verdict => ({ status: "unchecked", findings: [finding], settle: { status, checks } });
   if (dns === "offline" || /proxy|tunnel|ENETUNREACH|ENETDOWN|EAI_AGAIN/i.test(all)) return { status: "unchecked", findings: ["Could not be checked from this network"], offline: true };
+  if (/Too many redirects/.test(all)) return wait("The site keeps forwarding in a circle", 3, "unclear"); // it answers, so it is not down
   if (dns === "gone") return wait("The domain does not lead anywhere", 2);
   if (/ENOTFOUND/.test(all) && !/CERT|certificate|ALTNAME|ECONN|HTTP \d|timeout|abort/i.test(all)) return wait("The domain has a fault in its settings, so the site cannot be found", 3);
   if (/CERT|certificate|SELF_SIGNED|ALTNAME/i.test(all)) return wait("Browsers block it with a security certificate warning", 2);
@@ -242,7 +270,7 @@ const domainOf = (host: string) => host.split(".").slice(/\.(com?|org|net)\.\w\w
 const twin = (host: string) => (host.startsWith("www.") ? host.slice(4) : `www.${host}`);
 
 /** Opens a site the way a visitor might: https, then with or without www, then http, then its front page if a listed subpage is gone. */
-export async function checkSite(address: string, business?: Business): Promise<SiteResult> {
+export async function checkSite(address: string, business?: Business, again = false): Promise<SiteResult> {
   let u: URL;
   try { u = new URL(/^https?:\/\//i.test(address) ? address : `https://${address}`); }
   catch { return { status: "unlisted", findings: ["The listed website address is not valid"], httpStatus: null, finalUrl: null }; }
@@ -291,7 +319,15 @@ export async function checkSite(address: string, business?: Business): Promise<S
   if (forward) return forward;
   const dns = errors.some((e) => /ENOTFOUND/.test(e)) && !errors.some((e) => /HTTP \d|CERT|ALTNAME|ECONN/i.test(e))
     ? await publicLookup(host).then(async (a) => (a === "gone" && other !== host ? publicLookup(other) : a)) : null;
-  return { ...classifyFailure(errors, dns), httpStatus, finalUrl: null };
+  const verdict = classifyFailure(errors, dns);
+  // It looks like our own network's trouble. If this machine is online, look once more, and then it is the site's.
+  if (verdict.offline && !/Proxy response|HTTP Tunneling/i.test(errors.join("\n")) && (await publicLookup("dns.google")) === "exists") {
+    if (!again) return checkSite(address, business, true);
+    const name = errors.every((e) => /EAI_AGAIN|ENOTFOUND/.test(e)) ? await publicLookup(host) : null;
+    if (name === "gone" || name === "unclear") return { ...classifyFailure(["ENOTFOUND"], name), httpStatus, finalUrl: null };
+    return { status: "unchecked", findings: ["The site cannot be reached, although this machine is online"], settle: { status: "unclear", checks: 3 }, httpStatus, finalUrl: null };
+  }
+  return { ...verdict, httpStatus, finalUrl: null };
 }
 
 /** Addresses the business would most likely use, best guess first. "Troks Detailing Auto" may be at troksdetailingauto.lv,
