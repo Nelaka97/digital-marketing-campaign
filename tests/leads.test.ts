@@ -154,6 +154,20 @@ describe.skipIf(!url)("leads in the database", async () => {
     expect(rows.slice(3).map((l) => [grade(l), why(l)])).toEqual([
       ["Strong", "Its website does not work, phone and email, seen active"], ["Good", "Its website does not work, phone and email, check that it is still open"], ["Weak", "Its website does not work, phone and email, no sign of activity"]]);
   });
+  it("ranks public bodies and associations low", async () => {
+    const add = async (name: string, email: string | null = null) => made.push((await db.insert(leads).values({ source: "test", name, email, city: "Iestpils", siteStatus: "none" }).returning({ id: leads.id }))[0].id);
+    for (const [n, e] of [["Talsu mūzikas skola"], ["Vasarnīcu īpašnieku biedrība"], ["Dzintariņš", "rpiidzin@riga.lv"], ["Akciju sabiedrība LPB"], ["Rīgas Privātā Mūzikas Skola"], ["Yamaha Mūzikas Skola"], ["Bārs Rīga", "bars@bars-riga.lv"]] as [string, string?][]) await add(n, e);
+    const rows = await listLeads({ city: "Iestpils" }, 10);
+    expect(rows.filter((l) => l.institution).map((l) => l.name).sort()).toEqual(["Dzintariņš", "Talsu mūzikas skola", "Vasarnīcu īpašnieku biedrība"]);
+    expect(rows.slice(-3).every((l) => l.institution && why(l)!.endsWith("public body or association"))).toBe(true);
+  });
+  it("joins a place in another category to a parent with a verdict set by hand", async () => {
+    const [p] = await db.insert(leads).values({ source: "test", name: "Fontaine Valhalla Hotel", sector: "hotels", city: "Rangpils", phone: "+37120031592", email: "hotel@fontaine.test", website: "http://www.fontaine.test/index.php?url=x", siteStatus: "ok", siteByHand: true, findings: ["Seen"] }).returning();
+    const [b] = await db.insert(leads).values({ source: "test", name: "Valhalla Wine & Coffee", sector: "restaurants", city: "Rangpils", phone: "+37120031592", email: "hotel@fontaine.test", siteStatus: "unlisted" }).returning();
+    made.push(p.id, b.id);
+    await joinBranch(b.id, async () => "");
+    expect((await db.select().from(leads).where(eq(leads.id, b.id)))[0]).toMatchObject({ siteOf: p.id, siteStatus: "ok" });
+  });
   it("wants more than an address or one shared word in another category", async () => {
     const [p] = await db.insert(leads).values({ source: "test", name: "Hotel Felicita", sector: "hotels", city: "Rangpils", website: "https://hotelfelicita.test", siteStatus: "ok" }).returning();
     const [b] = await db.insert(leads).values({ source: "test", name: "Felicita salons", sector: "beauty", city: "Rangpils", address: "Stirnu iela 32b", phone: "+37129000001", siteStatus: "unlisted" }).returning();

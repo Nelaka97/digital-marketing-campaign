@@ -20,7 +20,7 @@ const googleMaps = (l: Lead) => `https://www.google.com/maps/search/?${new URLSe
 
 export function LeadDrawer({ id, start, onClose, onMove, onOpen, onChange, say, children }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
-  const [lead, setLead] = useState<(Lead & Pick<LeadRow, "finding" | "strength" | "signs">) | undefined>();
+  const [lead, setLead] = useState<(Lead & Pick<LeadRow, "finding" | "strength" | "signs" | "institution">) | undefined>();
   const [history, setHistory] = useState<StageEvent[]>([]);
   const [missing, setMissing] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
