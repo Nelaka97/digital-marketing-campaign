@@ -69,6 +69,9 @@ describe.skipIf(!url)("leads in the database", async () => {
     await db.update(leads).set({ websiteGuessed: true, siteStatus: "unchecked" }).where(eq(leads.id, id));
     await runSiteCheck(id, result({ status: "ok", mentions: false }));
     expect(await read()).toMatchObject({ siteStatus: "unlisted", website: null, websiteGuessed: false });
+    await db.update(leads).set({ website: "https://a.lv", websiteGuessed: true, siteStatus: "unchecked" }).where(eq(leads.id, id));
+    await runSiteCheck(id, result({ status: "unclear", findings: ["Mentions neither the business nor Latvia"] }));
+    expect(await read()).toMatchObject({ siteStatus: "unlisted", website: null });
   });
   it("adds a website found at a likely address", async () => {
     await db.update(leads).set({ website: null, siteStatus: "unlisted" }).where(eq(leads.id, id));
