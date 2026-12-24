@@ -31,6 +31,9 @@ TREE = {path: None for c in CATEGORIES for path in c["exclude"]} | {path: c["key
 VAGUE = ("", "services_and_business>event_or_party_service>party_and_event_planning", "services_and_business>professional_service")
 NAMED = [(c["key"], re.compile(c["names"])) for c in CATEGORIES if c.get("names")]
 
+# Names that a category leaves out, such as kindergartens run by a city.
+SKIP = {c["key"]: re.compile(c["skip"]) for c in CATEGORIES if c.get("skip")}
+
 # Pages on someone else's platform. They show that a business is online, but they are not its own website.
 PLATFORM = re.compile(r"""(^|\.)(
  (facebook|instagram|fb|tiktok|youtube|youtu|twitter|x|linkedin|pinterest|vk|vkontakte|ok|draugiem|t|telegram|whatsapp|wa|threads)\.(com|me|ru|lv|be|net)
@@ -55,10 +58,14 @@ def host(url):
     return h if re.fullmatch(r"[\w-]+(\.[\w-]+)+", h) else ""
 
 def sector(p):
+    key = listed_as(p)
+    return None if key in SKIP and SKIP[key].search(fold(p["names"]["primary"])) else key
+
+def listed_as(p):
     path = ">".join((p["taxonomy"] or {}).get("hierarchy") or [])
     if path in VAGUE:
         name = fold(p["names"]["primary"])
-        return next((k for k, r in NAMED if r.search(name)), None)
+        return next((k for k, r in NAMED if r.search(name)), TREE.get(path))
     while path and path not in TREE:
         path = path.rpartition(">")[0]
     return TREE.get(path)
@@ -96,9 +103,9 @@ def only_address(p):
 cols = ["id", "confidence", "websites", "emails", "socials", "phones", "addresses", "names", "sources", "operating_status", "taxonomy", "basic_category", "bbox"]
 places, left_out = [], Counter()
 for p in read("theme=places/type=place", cols):
+    if not (p["names"] or {}).get("primary"): continue
     p["sector"] = sector(p)
-    if not p["sector"] or not (p["names"] or {}).get("primary"):
-        continue
+    if not p["sector"]: continue
     p["city"] = city(p)
     if not p["city"]:
         continue

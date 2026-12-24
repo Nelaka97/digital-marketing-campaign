@@ -29,5 +29,80 @@
     "name": "Jūrmala",
     "map": "jurmala",
     "division": "region"
+  },
+  {
+    "name": "Ventspils",
+    "map": "ventspils",
+    "division": "region"
+  },
+  {
+    "name": "Rēzekne",
+    "map": "rezekne",
+    "division": "region"
+  },
+  {
+    "name": "Valmiera",
+    "map": "valmiera",
+    "division": "locality"
+  },
+  {
+    "name": "Ogre",
+    "map": "ogre",
+    "division": "locality"
+  },
+  {
+    "name": "Jēkabpils",
+    "map": "jekabpils",
+    "division": "locality"
+  },
+  {
+    "name": "Salaspils",
+    "map": "salaspils",
+    "division": "locality"
+  },
+  {
+    "name": "Mārupe",
+    "map": "marupe",
+    "division": "locality"
+  },
+  {
+    "name": "Tukums",
+    "map": "tukums",
+    "division": "locality"
+  },
+  {
+    "name": "Cēsis",
+    "map": "cesis",
+    "division": "locality"
+  },
+  {
+    "name": "Sigulda",
+    "map": "sigulda",
+    "division": "locality"
+  },
+  {
+    "name": "Kuldīga",
+    "map": "kuldiga",
+    "division": "locality"
+  },
+  {
+    "name": "Olaine",
+    "map": "olaine",
+    "division": "locality"
+  },
+  {
+    "name": "Bauska",
+    "map": "bauska",
+    "division": "locality"
+  },
+  {
+    "name": "Saldus",
+    "map": "saldus",
+    "division": "locality"
+  },
+  {
+    "name": "Talsi",
+    "map": "talsi",
+    "division": "locality"
   }
 ]

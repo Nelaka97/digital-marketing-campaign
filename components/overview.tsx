@@ -25,7 +25,7 @@ export function Overview({ bySite, byStage, site, stage, onSite, onStage }: Prop
                   <circle className="rail" cx="32" cy="32" r={R} />
                   {n > 0 && <circle className="arc" cx="32" cy="32" r={R} stroke={`url(#ring-${s})`} strokeDasharray={`${(n / sites) * ROUND} ${ROUND}`} />}
                 </svg>
-                <b>{n.toLocaleString("en-GB")}</b>
+                <b data-long={n > 9999 || undefined}>{n.toLocaleString("en-GB")}</b>
               </span>
               {SITE_LABEL[s]}
             </button>
