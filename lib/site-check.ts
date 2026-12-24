@@ -11,10 +11,13 @@ export type SiteResult = {
   offline?: boolean;
   /** The page shows the business's name, phone or email. */
   mentions?: boolean;
+  /** The site answers but turns automatic visits away, so nobody has read it. */
+  refused?: boolean;
 };
 /** What is known about the business. It tells its own page from one that took over the address. */
 export type Business = { name: string; phone: string | null; email: string | null };
-type Verdict = Pick<SiteResult, "status" | "findings" | "settle" | "offline" | "mentions">;
+const REFUSES = "The site is online but refuses automatic checks, so its age could not be judged";
+type Verdict = Pick<SiteResult, "status" | "findings" | "settle" | "offline" | "mentions" | "refused">;
 
 const TIMEOUT = 15_000;
 const MAX_BYTES = 2_000_000;
@@ -57,11 +60,13 @@ export function knownDestination(host: string): { status: SiteStatus; findings: 
   return null;
 }
 
-const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+export const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 /** Words that many businesses share, so finding one on a page proves nothing. */
 const COMMON = new Set(("kafejnica restorans bistro bars salons studija centrs klinika serviss autoserviss birojs grupa group skaistumkopsanas zobarstniecibas zobarstnieciba "
   + "viesnica hotel hostel apartments restaurant cafe coffee beauty studio salon clinic service center latvia latvija riga rigas jurmala jurmalas liepaja liepajas jelgava jelgavas daugavpils "
-  + "privatprakse prakse veikals ziedu ziedi frizetava masaza fitness sporta klubs auto dental pizza kebab sushi house nams iela the and par sia").split(" "));
+  + "privatprakse prakse veikals ziedu ziedi frizetava masaza fitness sporta klubs auto dental pizza kebab sushi house nams iela the and par sia "
+  + "veterinara veterinarija veterinary zooveikals aptieka masazas slimnica poliklinika imanta imantas purvciems plavnieki ziepniekkalns agenskalns jugla teika mezciems kengarags zolitude "
+  + "bolderaja sarkandaugava vecmilgravis akropole origo alfa spice").split(" "));
 
 /** Does the page show the phone, the email, or the distinctive part of the name? */
 export function mentionsBusiness(html: string, business: Business) {
@@ -79,15 +84,25 @@ const UNFINISHED = /under construction|coming soon|(mājas)?lapa (tiek|ir) (izst
 const SPAM = /\b(casino|kazino|казино|slots?|gacor|judi|togel|sbobet|betting|bet365|1xbet|bahis|maxwin|pin-?up|jackpot|roulette|blackjack|viagra|cialis|porn|escort|sportsbook|baccarat|situs)\b/gi;
 const LOCAL = /latvi|латви|riga\b|rīg|рига|\+?371[\s\d(]|jūrmal|liepāj|jelgav|daugavpil|\biela\b|\.lv\b/i;
 
+const ROBOT_TITLE = /^\s*(just a moment|attention required|one moment, please|checking your browser|security (check|verification)|access denied|robot check|bot verification|are you (a )?(human|robot)|making sure you.re not a bot|ddos-guard|sucuri website firewall|captcha)/i;
+const ROBOT_TEXT = /checking (if the site connection is secure|your browser)|verify(ing)? (that )?you are (a |not a )?(human|robot|bot)|making sure you.re not a bot|enable javascript and cookies to continue|solve the (equation|captcha|puzzle)|prove (that )?you are (human|not a robot)|protected by anubis|unusual traffic|pierād\S* ,?ka (neesat|esat)/i;
+/** A page that only asks whether the visitor is a robot. It is not the site, and the checker does not try to get past it. */
+export function robotCheck(html: string, url: string): Verdict | null {
+  const { title, text } = read(html);
+  const asks = /\/sgcaptcha|\/cdn-cgi\/challenge/.test(url) || /_cf_chl_opt|\/\.within\.website\/x\/cmd\/anubis|\/\.well-known\/sgcaptcha/.test(html)
+    || (text.length < 1200 && (ROBOT_TITLE.test(title) || ROBOT_TEXT.test(`${title} ${text}`)));
+  return asks ? { status: "unclear", findings: [REFUSES], refused: true } : null;
+}
+
 /** An address that no longer shows the business: for sale, a server's empty page, or a spam site. A page that merely mentions
  *  neither the business nor Latvia may still be theirs, such as an international brand's, so a person has to look at it. */
-function takenOver(html: string, finalUrl: string, title: string, description: string, text: string, business?: Business): Verdict | null {
+function takenOver(html: string, finalUrl: string, title: string, description: string, text: string, unfinished: boolean, business?: Business): Verdict | null {
   const down = (finding: string): Verdict => ({ status: "down", findings: [finding] });
   const unclear = (finding: string): Verdict => ({ status: "unclear", findings: [finding] });
   const top = `${title} ${description} ${text.slice(0, 1500)}`;
   if (FOR_SALE.test(top)) return down("The address shows a parked, suspended or empty page");
   if (text.length < 1500 && DEFAULT_PAGE.test(top)) return down("The address shows only the hosting company's empty page");
-  if (!business || mentionsBusiness(html, business)) return null;
+  if (!business || unfinished || mentionsBusiness(html, business)) return null;
   const spam = (s: string) => new Set((s.match(SPAM) ?? []).map((w) => w.toLowerCase())).size;
   if (spam(`${title} ${description}`) >= 2 || spam(`${top} ${text.slice(1500, 6000)}`) >= 3) return down("The domain has been taken over by a gambling or spam site");
   const letters = text.match(/\p{L}/gu)?.length ?? 0;
@@ -107,9 +122,12 @@ export function analyse(html: string, finalUrl: string, year = new Date().getFul
   let score = 0;
   const hit = (points: number, text: string) => { score += points; findings.push(text); };
 
-  const taken = takenOver(html, finalUrl, title, meta("description") ?? "", text, business);
+  const robots = robotCheck(html, finalUrl);
+  if (robots) return robots;
+  const unfinished = UNFINISHED.test(title) || (text.length < 600 && UNFINISHED.test(text));
+  const taken = takenOver(html, finalUrl, title, meta("description") ?? "", text, unfinished, business);
   if (taken) return taken;
-  if (text.length < 400 && UNFINISHED.test(`${title} ${text}`)) hit(2, "Shows only an \"under construction\" page");
+  if (unfinished) hit(2, "Shows only an \"under construction\" page");
 
   if (finalUrl.startsWith("http:")) hit(2, "No secure connection, so browsers mark it as Not secure");
   if (meta("viewport") === undefined) hit(2, "Not set up for phone screens");
@@ -128,7 +146,7 @@ export function analyse(html: string, finalUrl: string, year = new Date().getFul
   if (text.length < 150 && !scripts) hit(1, "The home page is almost empty");
   // Useful in a pitch, but too common to call a site outdated on its own.
   if (!meta("description")?.trim()) findings.push("No description for Google results");
-  return { status: score >= 2 ? "outdated" : "ok", findings, ...(business && { mentions: mentionsBusiness(html, business) }) };
+  return { status: score >= 2 ? "outdated" : "ok", findings, ...(business && { mentions: unfinished || mentionsBusiness(html, business) }) };
 }
 
 const privateNets = new BlockList();
@@ -167,7 +185,7 @@ async function get(start: string) {
     let size = 0;
     if (res.body) for await (const c of res.body as unknown as AsyncIterable<Uint8Array>) { chunks.push(c); if ((size += c.length) > MAX_BYTES) break; }
     const html = decode(Buffer.concat(chunks), res.headers.get("content-type"));
-    const jump = res.ok ? scriptedRedirect(html) : null;
+    const jump = res.ok && !robotCheck(html, url.href) ? scriptedRedirect(html) : null;
     const target = jump && URL.canParse(jump, url) ? new URL(jump, url) : null;
     if (target && target.href !== url.href) { url = target; continue; }
     return { status: res.status, url: url.href, html, known: null };
@@ -238,7 +256,9 @@ export async function checkSite(address: string, business?: Business): Promise<S
       const r = await get(url);
       const base = { httpStatus: r.status, finalUrl: r.url };
       if (r.known || r.status === null) return { ...base, ...(r.known ?? { status: "unchecked", findings: [] }) };
-      if ([401, 403, 405, 406, 407, 429].includes(r.status)) return { ...base, status: "unclear", findings: ["The site is online but refuses automatic checks, so its age could not be judged"] };
+      if ([401, 403, 405, 406, 407, 429].includes(r.status)) return { ...base, status: "unclear", findings: [REFUSES], refused: true };
+      const robots = robotCheck(r.html, r.url); // these often come with an error code
+      if (robots) return { ...base, ...robots };
       if (r.status >= 400) { httpStatus = r.status; errors.push(`HTTP ${r.status}`); continue; }
       const verdict = analyse(r.html, r.url, undefined, business);
       if (new URL(url).hostname !== host && errors.length && verdict.status !== "down")
@@ -286,4 +306,43 @@ export async function findSite(business: Business): Promise<{ website: string | 
     }
   }
   return { website: null, tried, offline: tried.length > 0 && !(await online()) };
+}
+
+/** The part of a name that sets a business apart, such as "terion" in "Veterinārā klīnika Terion". */
+export const distinctive = (name: string) => (fold(name).match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => w.length > 3 && !COMMON.has(w) && !/^\d+$/.test(w));
+
+const opened = new Map<string, Promise<string>>();
+const PLACES = /kontakt|contact|sazin|filial|veikal|salon|klinik|adres|branch|location|store|shop|контакт|филиал|адрес|магазин/i;
+/** The site's listed page, front page and up to four pages that may list its addresses. Read once per run, however many branches ask. */
+export function sitePages(website: string): Promise<string> {
+  const start = new URL(/^https?:\/\//i.test(website) ? website : `https://${website}`);
+  const load = async () => {
+    let all = "";
+    const queue = [...new Set([start.href, new URL("/", start).href])], seen = new Set(queue);
+    for (let i = 0; i < queue.length && i < 6; i++) {
+      try {
+        const r = await get(queue[i]);
+        if (r.known || r.status !== 200 || robotCheck(r.html, r.url)) { if (i === 0 && r.status !== 404) break; continue; }
+        all += ` ${r.html.slice(0, 600_000)}`;
+        if (i > 1) continue;
+        for (const m of r.html.matchAll(/<a\b[^>]*?href=["']([^"'#]+)["'][^>]*>([\s\S]{0,200}?)<\/a>/gi)) {
+          if (!PLACES.test(`${m[1].replace(/^https?:\/\/[^/]+/, "")} ${m[2].replace(/<[^>]+>/g, " ")}`) || !URL.canParse(m[1], r.url)) continue;
+          const next = new URL(m[1], r.url);
+          if (next.origin === new URL(r.url).origin && !seen.has(next.href) && queue.length < 6) { seen.add(next.href); queue.push(next.href); }
+        }
+      } catch { if (i === 0) break; }
+    }
+    return all;
+  };
+  const key = start.href;
+  if (!opened.has(key)) opened.set(key, load());
+  return opened.get(key)!;
+}
+
+/** Do the site's pages show this business's phone, email or street address? */
+export function showsContact(html: string, business: Business & { address: string | null }) {
+  if (mentionsBusiness(html, { ...business, name: "" })) return true;
+  const at = /^(.*?)\s+(\d+\p{L}?)\b/u.exec(fold(business.address ?? ""));
+  const street = (at?.[1].match(/\p{L}{4,}/gu) ?? []).filter((w) => !/^(iela|gatve|bulvaris|prospekts|street|laukums)$/.test(w)).at(-1);
+  return !!at && !!street && new RegExp(`${street}[^<>\\d]{0,20}\\b${at[2]}(?![\\p{L}\\d])`, "u").test(fold(html));
 }

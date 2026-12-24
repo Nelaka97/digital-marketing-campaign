@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { boolean, doublePrecision, index, integer, pgEnum, pgTable, real, serial, text, timestamp } from "drizzle-orm/pg-core";
+import { boolean, doublePrecision, index, integer, pgEnum, pgTable, real, serial, text, timestamp, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { SITE_STATUSES, STAGES } from "../lib/constants";
 
 export const stage = pgEnum("stage", STAGES);
@@ -29,6 +29,8 @@ export const leads = pgTable("leads", {
   website: text(),
   /** The address is only a guess, taken from the domain of the email. The next check confirms or removes it. */
   websiteGuessed: boolean("website_guessed").notNull().default(false),
+  /** A branch without its own website listing points to the lead whose website covers it, and takes over that verdict. */
+  siteOf: integer("site_of").references((): AnyPgColumn => leads.id, { onDelete: "set null" }),
   facebook: text(),
   /** Number of addresses the business is listed at. */
   branches: integer().notNull().default(1),
@@ -41,7 +43,7 @@ export const leads = pgTable("leads", {
   notes: text(),
   createdAt: at("created_at").notNull().defaultNow(),
   updatedAt: at("updated_at").notNull().defaultNow().$onUpdate(() => new Date()),
-}, (t) => [index().on(t.stage), index().on(t.siteStatus), index().on(t.city, t.sector)]);
+}, (t) => [index().on(t.stage), index().on(t.siteStatus), index().on(t.city, t.sector), index().on(t.siteOf)]);
 
 export const siteChecks = pgTable("site_checks", {
   id: serial().primaryKey(),

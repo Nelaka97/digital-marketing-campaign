@@ -1,8 +1,8 @@
-import { and, asc, desc, eq, isNull, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, isNull, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { db } from "../db";
 import { leads, siteChecks, stageEvents, type Lead } from "../db/schema";
 import { SITE_STATUSES, type SiteStatus, type Stage } from "./constants";
-import { checkSite, findSite, type Business, type SiteResult } from "./site-check";
+import { checkSite, distinctive, findSite, fold, showsContact, sitePages, type Business, type SiteResult } from "./site-check";
 
 export type Filters = { id?: number; q?: string; city?: string; sector?: string; site?: SiteStatus | "leads"; stage?: Stage };
 export type Counts = { total: number; shown: number; city: Record<string, number>; sector: Record<string, number>; site: Record<string, number>; stage: Record<string, number> };
@@ -88,7 +88,7 @@ export async function updateLead(id: number, values: LeadValues) {
     const picked = old.siteStatus !== values.siteStatus;
     await tx.update(leads).set({
       ...values,
-      ...(moved && { findings: [], siteCheckedAt: null, websiteGuessed: false, siteByHand: false, siteStatus: picked ? values.siteStatus : "unchecked" as const }),
+      ...(moved && { findings: [], siteCheckedAt: null, websiteGuessed: false, siteOf: null, siteByHand: false, siteStatus: picked ? values.siteStatus : "unchecked" as const }),
       ...(picked && { siteByHand: values.siteStatus !== "unchecked" }),
       ...(picked && values.siteStatus === "unchecked" && { findings: [], siteCheckedAt: null }),
     }).where(eq(leads.id, id));
@@ -105,9 +105,10 @@ export type CheckOutcome = SiteResult & { kept: boolean };
 export async function runSiteCheck(id: number, check: (url: string, business: Business) => Promise<SiteResult> = checkSite): Promise<CheckOutcome | null> {
   const [lead] = await db.select().from(leads).where(eq(leads.id, id));
   if (!lead?.website) return null;
+  if (lead.siteOf) return runSiteCheck(lead.siteOf, check);
   const r = await check(lead.website, lead);
   if (r.offline) return { ...r, kept: true };
-  return db.transaction(async (tx) => {
+  const outcome = await db.transaction(async (tx) => {
     const [now] = await tx.select().from(leads).where(eq(leads.id, id)).for("update");
     if (!now || now.website !== lead.website) return null;
     const domain = lead.website!.replace(/^https?:\/\//, "");
@@ -129,7 +130,7 @@ export async function runSiteCheck(id: number, check: (url: string, business: Bu
     if (kept) return { ...r, status, findings, kept };
     // A guessed address only counts when a working page there belongs to this business.
     let website: string | null = now.website;
-    const shut = status === "unclear" && r.httpStatus !== 200; // it answers, but nobody could read it
+    const shut = !!r.refused; // it answers, but nobody could read it
     if (now.websiteGuessed && status !== "unchecked" && !shut && !((status === "ok" || status === "outdated") && r.mentions)) {
       website = null;
       findings = [status === "ok" || status === "outdated" || status === "unclear" ? `No website listed. Its email is at ${domain}, which is a site that does not mention it` : `No website listed, and its email domain ${domain} has no working website`];
@@ -138,6 +139,58 @@ export async function runSiteCheck(id: number, check: (url: string, business: Bu
     await tx.update(leads).set({ siteStatus: status, findings, website, websiteGuessed: now.websiteGuessed && status === "unchecked", siteCheckedAt: new Date() }).where(eq(leads.id, id));
     return { ...r, status, findings, kept };
   });
+  await followSite(id);
+  return outcome?.status === "unlisted" && !outcome.kept ? (await joinBranch(id)) ?? outcome : outcome;
+}
+
+/** Gives the branches of a business the verdict of the website they share. A verdict that a person set stays. */
+const followSite = (id: number) => db.execute(sql`update leads b set website = p.website, site_checked_at = p.site_checked_at, updated_at = now(),
+  site_status = case when p.site_status = 'closed' then 'unclear'::site_status else p.site_status end, findings = array_prepend(b.findings[1], p.findings)
+  from leads p where p.id = ${id} and b.site_of = p.id and not b.site_by_hand`);
+
+const FREE_MAIL = /^(gmail|googlemail|inbox|yahoo|hotmail|outlook|live|icloud|me|mail|one|apollo|e-?apollo|tvnet|delfi|yandex|ya|rambler|bk|list|msn|aol|proton(mail)?|gmx|latnet|btv|e-?pasts|navigator|parks|balticom|baltcom|lattelecom|tet|ngn)\.[a-z.]+$/;
+const hostOf = (site: string) => { try { return new URL(/^https?:/i.test(site) ? site : `https://${site}`).hostname.replace(/^www\./, ""); } catch { return ""; } };
+
+type Kin = Pick<Lead, "id" | "name" | "website" | "email" | "phone" | "sector" | "city">;
+/** Finds the lead whose website also covers this one. A shared contact needs a related name, because one owner can run two different
+ *  businesses. A related name needs a shared contact, a page that lists this place, or the very name in the same city and category. */
+export async function findParent(lead: Lead, pages: typeof sitePages = sitePages): Promise<{ parent?: Kin; why?: string; hint?: string }> {
+  const words = distinctive(lead.name), domain = lead.email?.toLowerCase().split("@")[1] ?? "", own = domain && !FREE_MAIL.test(domain) ? domain : null;
+  const name = sql`translate(lower(${leads.name}), ${MARKS[0]}, ${MARKS[1]})`;
+  const kin: Kin[] = await db.select({ id: leads.id, name: leads.name, website: leads.website, email: leads.email, phone: leads.phone, sector: leads.sector, city: leads.city }).from(leads)
+    .where(and(isNotNull(leads.website), eq(leads.websiteGuessed, false), isNull(leads.siteOf), ne(leads.id, lead.id), notInArray(leads.siteStatus, ["none", "unlisted", "closed"]),
+      or(lead.phone ? eq(leads.phone, lead.phone) : undefined, lead.email ? eq(sql`lower(${leads.email})`, lead.email.toLowerCase()) : undefined,
+        own ? sql`position(${own} in lower(${leads.website})) > 0` : undefined, ...words.map((w) => sql`position(${w} in ${name}) > 0`)))).orderBy(asc(leads.id));
+  const named = kin.filter((k) => { const core = distinctive(k.name); return core.length > 0 && core.every((w) => words.includes(w)); });
+  const squeezed = fold(lead.name).replace(/[^\p{L}\p{N}]/gu, ""), label = (k: Kin) => hostOf(k.website!).split(".")[0].replace(/-/g, "");
+  const related = (k: Kin) => distinctive(k.name).some((w) => words.includes(w)) || [label(k), distinctive(k.name).join("")].some((x) => x.length > 3 && squeezed.includes(x));
+  const at = own ? kin.filter((k) => hostOf(k.website!) === own) : [], email = kin.filter((k) => lead.email && k.email?.toLowerCase() === lead.email.toLowerCase()), phone = kin.filter((k) => lead.phone && k.phone === lead.phone);
+  const sure = (list: Kin[], why: string) => { const fit = list.filter(related); return fit.length ? { parent: fit.find((k) => k.city === lead.city) ?? fit[0], why } : null; };
+  const proof = sure(at, "its email is at that website") ?? sure(email, "same email") ?? sure(phone, "same phone");
+  if (proof) return proof;
+  // A name that many websites carry is an ordinary word.
+  const sites = [...new Map(named.map((k) => [hostOf(k.website!), k])).values()];
+  if (sites.length <= 4) for (const k of sites) if (showsContact(await pages(k.website!).catch(() => ""), lead)) return { parent: k, why: "that website lists this place" };
+  const twin = sites.length === 1 && sites[0].sector === lead.sector && label(sites[0]) === distinctive(sites[0].name).join("") ? sites[0] : undefined;
+  if (twin && twin.city === lead.city && label(twin).length >= 6 && squeezed.startsWith(label(twin))) return { parent: twin, why: "same name, city and category" };
+  const other = phone[0] ?? email[0] ?? at[0];
+  if (other) return { hint: `It shares its ${phone[0] ? "phone" : email[0] ? "email" : "email domain"} with ${other.name}, which has the website ${hostOf(other.website!)}` };
+  return twin ? { hint: `${twin.name} has the website ${hostOf(twin.website!)}. Check whether this is a branch of it` } : {};
+}
+
+/** Before a lead counts as having no website, looks for the lead that it is a branch of. */
+export async function joinBranch(id: number, pages?: typeof sitePages): Promise<CheckOutcome | null> {
+  const [lead] = await db.select().from(leads).where(eq(leads.id, id));
+  if (!lead || lead.website || lead.siteByHand || lead.siteStatus !== "unlisted") return null;
+  const { parent, why, hint } = await findParent(lead, pages);
+  const untouched = and(eq(leads.id, id), isNull(leads.website), eq(leads.siteByHand, false));
+  if (parent) {
+    await db.update(leads).set({ siteOf: parent.id, findings: [`Shares the website of ${parent.name} (${why})`] }).where(untouched);
+    await followSite(parent.id);
+  } else if (hint) await db.update(leads).set({ findings: [...lead.findings.filter((f) => f !== hint), hint] }).where(untouched);
+  else return null;
+  const [now] = await db.select().from(leads).where(eq(leads.id, id));
+  return { status: now.siteStatus, findings: now.findings, httpStatus: null, finalUrl: null, kept: false };
 }
 
 /** Tries the likely addresses of a lead without a website. Finds one: it is checked like any other. Finds none: says how far that was confirmed. */
@@ -154,6 +207,6 @@ export async function runSiteSearch(id: number, find: typeof findSite = findSite
   const note = tried.length ? `No website in the open data, and none with its phone or email at ${tried.slice(0, 3).join(", ")}` : "No website in the open data";
   const findings = [...lead.findings.filter((f) => !f.startsWith("No website in the open data")), note];
   await db.update(leads).set({ siteStatus: "unlisted", findings, siteCheckedAt: new Date() }).where(and(eq(leads.id, id), untouched));
-  return { status: "unlisted", findings, httpStatus: null, finalUrl: null, kept: false };
+  return (await joinBranch(id)) ?? { status: "unlisted", findings, httpStatus: null, finalUrl: null, kept: false };
 }
 

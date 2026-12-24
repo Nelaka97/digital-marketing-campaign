@@ -28,6 +28,7 @@ The app has one shared password (`DASHBOARD_PASSWORD`, user name `leads`). It is
 | `npm run import -- data/riga.json ...` | Adds the new ones. A business that is already there keeps its stage, notes, website and verdict. |
 | `npm run check-sites` | Opens each unchecked website, and looks for a website for each lead without one. Stop it at any time and run it again to carry on. |
 | `npm run check-sites -- --retry` | Opens the failing sites again, an hour or more after their last check. |
+| `npm run check-sites -- --all --sector=pets` | Checks leads again that already have a result, after a change to the checker. Leave out `--sector` or use `--city=Rīga` for another part. Verdicts you set by hand stay. |
 | `npm run report -- data/leads.csv` | Counts leads by city, category and status. With a file name, also writes the ones worth a pitch. |
 | `npm run verdicts -- data/verdicts.json` | Records what a person found out. Automatic checks never replace these. |
 | `python3 scripts/build_map.py <release>` | Draws the base maps that are missing in `public/maps`. |
@@ -50,7 +51,7 @@ After changing `db/schema.ts`, run `npm run db:generate` and `npm run db:migrate
 | No website | Confirmed by a person, or the address only forwards to a social profile. |
 | Website down | Failed on two or three checks at least an hour apart, or shows a parked page or a spam site. |
 | Outdated | See the points below. |
-| Probably no website | None in the open data, and none with the business's phone or email at its email domain or likely addresses. |
+| Probably no website | None in the open data, and none with the business's phone or email at its email domain or likely addresses. Branches of a business that has a website share the verdict of that website. |
 | Probably closed | The website is dead and the map data also doubts the business is open, or a person found that it closed. |
 | Can't confirm | The site refuses automatic checks, it mentions neither the business nor Latvia, or a person could not settle it. The reason is on the lead. |
 | Website fine | Nothing to sell, as far as a check can tell. |

@@ -15,6 +15,13 @@
       "when": 1798084340187,
       "tag": "0001_sectors_and_cities",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798085809681,
+      "tag": "0002_branches",
+      "breakpoints": true
     }
   ]
 }

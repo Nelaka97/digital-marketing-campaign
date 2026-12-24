@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { SiteResult } from "../lib/site-check";
 
 const url = process.env.TEST_DATABASE_URL;
@@ -9,7 +9,7 @@ describe.skipIf(!url)("leads in the database", async () => {
   if (!url) return;
   const { client, db } = await import("../db");
   const { leads, siteChecks, stageEvents } = await import("../db/schema");
-  const { countLeads, listLeads, moveStage, runSiteCheck, runSiteSearch, updateLead } = await import("../lib/leads");
+  const { countLeads, joinBranch, listLeads, moveStage, runSiteCheck, runSiteSearch, updateLead } = await import("../lib/leads");
   const made: number[] = [];
   let id: number;
   const read = async () => (await db.select().from(leads).where(eq(leads.id, id)))[0];
@@ -77,6 +77,39 @@ describe.skipIf(!url)("leads in the database", async () => {
     await db.update(leads).set({ website: null, siteStatus: "unlisted" }).where(eq(leads.id, id));
     await runSiteSearch(id, async () => ({ website: "https://krogs.lv", tried: ["krogs.lv"] }), result({ status: "outdated", findings: ["Old"] }));
     expect(await read()).toMatchObject({ siteStatus: "outdated", website: "https://krogs.lv" });
+  });
+  describe("branches of a business that has a website", () => {
+    const add = async (v: Partial<typeof leads.$inferInsert>) => { const [l] = await db.insert(leads).values({ source: "test", name: "x", city: "Testpils", sector: "testing", siteStatus: "unlisted", ...v }).returning(); made.push(l.id); return l; };
+    const see = async (n: number) => (await db.select().from(leads).where(eq(leads.id, n)))[0];
+    const no = async () => "";
+    const parent = (v = {}) => add({ name: "Klīnika Zvirbulis", website: "https://zvirbulis.test", siteStatus: "down", findings: ["Old"], ...v });
+    it("follows the verdict of a site that lists the branch's phone", async () => {
+      const p = await parent(), b = await add({ name: "Zvirbulis Imanta", city: "Citpils", phone: "+37167000001" });
+      await joinBranch(b.id, async () => "Tel. 67 000 001");
+      expect(await see(b.id)).toMatchObject({ siteStatus: "down", website: "https://zvirbulis.test", siteOf: p.id, findings: ["Shares the website of Klīnika Zvirbulis (that website lists this place)", "Old"] });
+      await runSiteCheck(b.id, result({ status: "outdated", findings: ["No phone view"] }));
+      expect(await see(b.id)).toMatchObject({ siteStatus: "outdated", findings: [expect.stringContaining("Shares"), "No phone view"] });
+    });
+    it("accepts the very name in the same city and category", async () => {
+      const p = await parent({ name: "Zvirbulis" }), b = await add({ name: "Zvirbulis Akropole" });
+      await joinBranch(b.id, no);
+      expect((await see(b.id)).siteOf).toBe(p.id);
+    });
+    it("only notes the same name in another city", async () => {
+      await parent({ name: "Zvirbulis" }); const b = await add({ name: "Zvirbulis", city: "Citpils" });
+      await joinBranch(b.id, no);
+      expect(await see(b.id)).toMatchObject({ siteStatus: "unlisted", siteOf: null, findings: [expect.stringContaining("Check whether")] });
+    });
+    it("keeps a differently named business of the same owner as a lead", async () => {
+      await parent({ email: "owner@inbox.lv" }); const b = await add({ name: "Kafejnīca Rasa", email: "owner@inbox.lv" });
+      await joinBranch(b.id, no);
+      expect(await see(b.id)).toMatchObject({ siteStatus: "unlisted", siteOf: null, findings: [expect.stringContaining("shares its email")] });
+    });
+    it("leaves a verdict set by a person alone", async () => {
+      await parent({ email: "a@zvirbulis.test" }); const b = await add({ name: "Zvirbulis 2", email: "a@zvirbulis.test", siteByHand: true });
+      expect(await joinBranch(b.id, no)).toBeNull();
+    });
+    afterEach(async () => { await db.delete(leads).where(eq(leads.city, "Testpils")); await db.delete(leads).where(eq(leads.city, "Citpils")); });
   });
   it("saves nothing while offline", async () => {
     await runSiteCheck(id, result({ status: "unchecked", offline: true }));
