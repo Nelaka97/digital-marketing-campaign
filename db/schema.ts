@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { doublePrecision, index, integer, pgEnum, pgTable, serial, text, timestamp } from "drizzle-orm/pg-core";
+import { boolean, doublePrecision, index, integer, pgEnum, pgTable, real, serial, text, timestamp } from "drizzle-orm/pg-core";
 import { SITE_STATUSES, STAGES } from "../lib/constants";
 
 export const stage = pgEnum("stage", STAGES);
@@ -11,8 +11,14 @@ export const leads = pgTable("leads", {
   /** Where the record came from. sourceId stops an import from adding it twice. */
   source: text().notNull(),
   sourceId: text("source_id").unique(),
+  /** Other source records of the same business, so that none of them is imported as a second lead. */
+  aliases: text().array().notNull().default(sql`'{}'::text[]`),
   sourceDate: text("source_date"),
+  /** How sure the source is that the business is still open, from 0 to 1. */
+  confidence: real(),
   name: text().notNull(),
+  /** A key from config/categories.json. "category" is the finer type inside it, such as "Pizza restaurant". */
+  sector: text(),
   category: text(),
   city: text(),
   address: text(),
@@ -21,15 +27,21 @@ export const leads = pgTable("leads", {
   phone: text(),
   email: text(),
   website: text(),
+  /** The address is only a guess, taken from the domain of the email. The next check confirms or removes it. */
+  websiteGuessed: boolean("website_guessed").notNull().default(false),
   facebook: text(),
+  /** Number of addresses the business is listed at. */
+  branches: integer().notNull().default(1),
   siteStatus: siteStatus("site_status").notNull().default("unchecked"),
   findings: text().array().notNull().default(sql`'{}'::text[]`),
   siteCheckedAt: at("site_checked_at"),
+  /** A person set the verdict, so automatic checks leave it alone. */
+  siteByHand: boolean("site_by_hand").notNull().default(false),
   stage: stage().notNull().default("new"),
   notes: text(),
   createdAt: at("created_at").notNull().defaultNow(),
   updatedAt: at("updated_at").notNull().defaultNow().$onUpdate(() => new Date()),
-}, (t) => [index().on(t.stage), index().on(t.siteStatus)]);
+}, (t) => [index().on(t.stage), index().on(t.siteStatus), index().on(t.city, t.sector)]);
 
 export const siteChecks = pgTable("site_checks", {
   id: serial().primaryKey(),
