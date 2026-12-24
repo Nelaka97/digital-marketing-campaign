@@ -81,7 +81,7 @@ export type LeadValues = Pick<Lead, "name" | "sector" | "category" | "city" | "a
 /** Saves the lead form. A new website address clears the old verdict, unless the person picked a status in the same save.
  *  A picked status is the person's own verdict, and picking "Not checked yet" hands the lead back to the checker. */
 export async function updateLead(id: number, values: LeadValues) {
-  return db.transaction(async (tx) => {
+  await db.transaction(async (tx) => {
     const [old] = await tx.select().from(leads).where(eq(leads.id, id)).for("update");
     if (!old) throw new Error("This lead was deleted");
     const moved = old.website !== values.website;
@@ -93,6 +93,7 @@ export async function updateLead(id: number, values: LeadValues) {
       ...(picked && values.siteStatus === "unchecked" && { findings: [], siteCheckedAt: null }),
     }).where(eq(leads.id, id));
   });
+  await followSite(id);
 }
 
 const HOUR = 3_600_000;
@@ -144,7 +145,7 @@ export async function runSiteCheck(id: number, check: (url: string, business: Bu
 }
 
 /** Gives the branches of a business the verdict of the website they share. A verdict that a person set stays. */
-const followSite = (id: number) => db.execute(sql`update leads b set website = p.website, site_checked_at = p.site_checked_at, updated_at = now(),
+export const followSite = (id: number) => db.execute(sql`update leads b set website = p.website, site_checked_at = p.site_checked_at, updated_at = now(),
   site_status = case when p.site_status = 'closed' then 'unclear'::site_status else p.site_status end, findings = array_prepend(b.findings[1], p.findings)
   from leads p where p.id = ${id} and b.site_of = p.id and not b.site_by_hand`);
 

@@ -7,6 +7,7 @@ import { z } from "zod";
 try { process.loadEnvFile(); } catch {}
 const { client, db } = await import("../db");
 const { leads, siteChecks } = await import("../db/schema");
+const { followSite } = await import("../lib/leads");
 const { SITE_STATUSES } = await import("../lib/constants");
 
 const Verdict = z.object({
@@ -20,6 +21,7 @@ for (const v of z.array(Verdict).parse(JSON.parse(await readFile(process.argv[2]
   }).where(v.id !== undefined ? eq(leads.id, v.id) : or(eq(leads.sourceId, v.sourceId!), sql`${v.sourceId!} = any(${leads.aliases})`)).returning({ id: leads.id });
   if (!lead) { console.log(`Not found: ${v.sourceId ?? v.id}`); continue; }
   await db.insert(siteChecks).values({ leadId: lead.id, status: v.status, findings: v.findings });
+  await followSite(lead.id);
   saved++;
 }
 console.log(`${saved} verdicts saved`);

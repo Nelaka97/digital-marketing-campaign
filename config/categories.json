@@ -143,5 +143,149 @@
       "lifestyle_services>animal_or_pet_service>animal_adoption_or_rescue"
     ],
     "names": "veterinar|\\bvet\\b|zooveikal|grooming|\\bsunu\\b|\\bkaku\\b"
+  },
+  {
+    "key": "fashion",
+    "label": "Clothing, shoes and jewelry",
+    "include": [
+      "shopping>fashion_and_apparel_store",
+      "shopping>specialty_store>arts_crafts_and_hobby_store>fabric_store",
+      "shopping>second_hand_store>second_hand_clothing_store"
+    ],
+    "exclude": [],
+    "names": "apgerb|\\bapavi\\b|\\bapavu\\b|juvelier|\\bmode\\b|\\bkleitas|optika"
+  },
+  {
+    "key": "homestores",
+    "label": "Furniture, home and building stores",
+    "include": [
+      "shopping>specialty_store>hardware_home_and_garden_store"
+    ],
+    "exclude": [],
+    "names": "\\bmebeles|\\bmebelu|buvmaterial|\\bgridas segum|furniture"
+  },
+  {
+    "key": "shops",
+    "label": "Food, wine and specialty shops",
+    "include": [
+      "shopping>food_and_beverage_store",
+      "shopping>market>farmers_market",
+      "shopping>specialty_store>toys_and_games_store",
+      "shopping>specialty_store>sporting_goods_store",
+      "shopping>specialty_store>arts_crafts_and_hobby_store",
+      "shopping>specialty_store>books_music_and_video_store",
+      "shopping>specialty_store>musical_instrument_and_pro_audio_store",
+      "shopping>specialty_store>party_supply_store",
+      "shopping>specialty_store>personal_care_and_beauty_store",
+      "shopping>specialty_store>electronics_store",
+      "shopping>specialty_store>medical_supply_store",
+      "shopping>specialty_store>office_supply_store",
+      "shopping>second_hand_store"
+    ],
+    "exclude": [
+      "shopping>food_and_beverage_store>tobacco_shop",
+      "shopping>second_hand_store>pawn_shop",
+      "shopping>second_hand_store>flea_market"
+    ],
+    "names": "\\bveikals\\b|\\be-?veikal|gramatnic|rotallietas"
+  },
+  {
+    "key": "education",
+    "label": "Courses, driving schools and kindergartens",
+    "include": [
+      "education>place_of_learning>specialty_school",
+      "education>educational_service",
+      "education>place_of_learning>school>preschool",
+      "education>place_of_learning>school>private_school",
+      "services_and_business>family_service>child_care_and_day_care"
+    ],
+    "exclude": [
+      "education>place_of_learning>specialty_school>medical_school"
+    ],
+    "names": "autoskola|valodu (skola|kursi|centrs)|\\bkursi\\b|bernudarz|muzikas skola|language school",
+    "skip": "pirmsskolas izglitibas iestad|\\bpii\\b|\\blpii\\b"
+  },
+  {
+    "key": "events",
+    "label": "Events, catering and photography",
+    "include": [
+      "services_and_business>event_or_party_service",
+      "services_and_business>media_service>photography_service"
+    ],
+    "exclude": [],
+    "names": "fotograf|photograph|\\bkazas\\b|\\bkazu\\b|\\bbanket|pasakum|wedding|\\bevents?\\b|ballit"
+  },
+  {
+    "key": "realestate",
+    "label": "Real estate",
+    "include": [
+      "services_and_business>real_estate_service"
+    ],
+    "exclude": [
+      "services_and_business>real_estate_service>builder"
+    ],
+    "names": "nekustam|ipasum[iu]|real estate|apsaimnieko"
+  },
+  {
+    "key": "carsales",
+    "label": "Car sales, parts and rental",
+    "include": [
+      "shopping>vehicle_dealer",
+      "shopping>specialty_store>vehicle_parts_store",
+      "services_and_business>rental_service>vehicle_rental_service"
+    ],
+    "exclude": [
+      "shopping>specialty_store>vehicle_parts_store>boat_parts_store"
+    ],
+    "names": "auto ?noma|rent a car|car rental|\\bautodala|rezerves dalas|autosalon"
+  },
+  {
+    "key": "travel",
+    "label": "Travel, transport and moving",
+    "include": [
+      "travel_and_transportation>travel_service",
+      "travel_and_transportation>ground_transport_facility_or_service>taxi_or_ride_share_service",
+      "services_and_business>b2b_service>b2b_transportation_and_storage_service",
+      "services_and_business>storage_facility>self_storage_facility"
+    ],
+    "exclude": [
+      "travel_and_transportation>travel_service>passport_and_visa_service",
+      "travel_and_transportation>travel_service>visitor_center"
+    ],
+    "names": "\\btaksi\\b|\\btaxi\\b|kravu parvad|parvadajum|celojum|\\btours?\\b|travel"
+  },
+  {
+    "key": "homeservices",
+    "label": "Cleaning, repairs and tailoring",
+    "include": [
+      "services_and_business>laundry_service",
+      "services_and_business>home_service>sewing_and_alterations",
+      "services_and_business>home_service>home_cleaning",
+      "services_and_business>home_service>pest_control_service",
+      "services_and_business>home_service>appliance_repair_service",
+      "services_and_business>home_service>key_and_locksmith",
+      "services_and_business>home_service>home_security",
+      "services_and_business>home_service>carpet_cleaning",
+      "lifestyle_services>personal_or_beauty_service>shoe_repair",
+      "services_and_business>professional_service>cleaning_service",
+      "services_and_business>technical_service>it_service_and_computer_repair",
+      "services_and_business>technical_service>bike_repair_maintenance",
+      "services_and_business>family_service>funeral_service"
+    ],
+    "exclude": [],
+    "names": "uzkopsan|tirisan|kimiska tir|velas mazg|sus(anas|anu) (darbn|atelj)|apavu remont|datoru (remont|serviss)|telefonu remont|cleaning"
+  },
+  {
+    "key": "makers",
+    "label": "Manufacturers and printers",
+    "include": [
+      "services_and_business>b2b_service>manufacturer",
+      "services_and_business>printing_service",
+      "services_and_business>technical_service>machine_shop",
+      "services_and_business>industrial_facility_or_service",
+      "services_and_business>design_service>sign_making"
+    ],
+    "exclude": [],
+    "names": "tipografij|\\bdruka|razosan|razotne|metalapstrad|galdniecib"
   }
 ]

@@ -90,6 +90,12 @@ describe.skipIf(!url)("leads in the database", async () => {
       await runSiteCheck(b.id, result({ status: "outdated", findings: ["No phone view"] }));
       expect(await see(b.id)).toMatchObject({ siteStatus: "outdated", findings: [expect.stringContaining("Shares"), "No phone view"] });
     });
+    it("follows a verdict that a person sets on the parent", async () => {
+      const p = await parent({ name: "Zvirbulis" }), b = await add({ name: "Zvirbulis Akropole" });
+      await joinBranch(b.id, no);
+      await updateLead(p.id, { ...(await see(p.id)), siteStatus: "ok" });
+      expect(await see(b.id)).toMatchObject({ siteStatus: "ok", siteByHand: false });
+    });
     it("accepts the very name in the same city and category", async () => {
       const p = await parent({ name: "Zvirbulis" }), b = await add({ name: "Zvirbulis Akropole" });
       await joinBranch(b.id, no);

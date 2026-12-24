@@ -121,13 +121,13 @@ export function CityMap({ city, pins, cityCounts, names, hover, selected, onHove
     return () => { live = false; };
   }, [middles, spots]);
 
-  // The biggest city keeps its place. A label that would cover another moves up or down, and gives way when there is no room.
+  // The biggest city keeps its place. A label that would cover another moves a little, or waits until the map is zoomed in.
   const labels: { c: string; n: number; x: number; y: number }[] = [];
   if (base && zoom < fit * 6) for (const { c, n } of middles) {
     const at = spots[c] && project(spots[c].lat, spots[c].lng), wide = 8 * c.length + 62;
     if (!at || sx(at.x) < -40 || sx(at.x) > size.w + 40) continue;
     const x = clamp(sx(at.x), wide / 2 + 6, size.w - wide / 2 - 6);
-    const y = [0, 38, -38, 76, -76].map((d) => sy(at.y) + d).find((y) => labels.every((l) => Math.abs(l.y - y) > 35 || Math.abs(l.x - x) > (wide + 8 * l.c.length + 62) / 2));
+    const y = [0, 19, -19, 37, -37].map((d) => sy(at.y) + d).find((y) => labels.every((l) => Math.abs(l.y - y) > 35 || Math.abs(l.x - x) > (wide + 8 * l.c.length + 62) / 2));
     if (y !== undefined) labels.push({ c, n, x, y });
   }
 
