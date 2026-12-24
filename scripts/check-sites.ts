@@ -1,6 +1,6 @@
 /** npm run check-sites                 Opens every website that was never checked, then looks for a website for every lead without one.
  *  npm run check-sites -- --retry      Opens again the sites that failed, once an hour has passed since their last check.
- *  npm run check-sites -- --all        Opens every website again. Verdicts set by a person always stay.
+ *  npm run check-sites -- --all        Checks every lead again, also those with a result, for use after a change to the checker. Verdicts set by a person stay.
  *  Add --city=Rīga or --sector=cars to do a part, or --at-once=8 to go slower than the usual 16 sites at a time.
  *  It can be stopped at any time: each result is saved at once, and the next run carries on from there. */
 import { and, asc, eq, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
@@ -8,7 +8,7 @@ process.env.UV_THREADPOOL_SIZE ??= "32"; // name lookups use these threads
 try { process.loadEnvFile(); } catch {}
 const { client, db } = await import("../db");
 const { leads } = await import("../db/schema");
-const { runSiteCheck, runSiteSearch } = await import("../lib/leads");
+const { joinBranch, runSiteCheck, runSiteSearch } = await import("../lib/leads");
 const { online } = await import("../lib/site-check");
 const { report } = await import("./report");
 
@@ -20,11 +20,13 @@ const random = sql`md5(${leads.id}::text)`; // spreads the sites of one hosting 
 
 type Job = { id: number; host: string; run: typeof runSiteCheck | ((id: number) => ReturnType<typeof runSiteSearch>) };
 const hostOf = (w: string | null) => (w ?? "").replace(/^\w+:\/\//, "").replace(/^www\./, "").split("/")[0].toLowerCase();
-const sites = await db.select({ id: leads.id, website: leads.website }).from(leads).where(and(part, isNotNull(leads.website),
+// Branches look for their parent again. If the run stops halfway, the usual command finishes them.
+if (flag("all")) await db.update(leads).set({ siteOf: null, website: null, siteStatus: "unlisted", siteCheckedAt: null, findings: [] }).where(and(part, isNotNull(leads.siteOf)));
+const sites = await db.select({ id: leads.id, website: leads.website }).from(leads).where(and(part, isNotNull(leads.website), isNull(leads.siteOf),
   flag("all") ? undefined : eq(leads.siteStatus, "unchecked"),
   flag("retry") ? lt(leads.siteCheckedAt, new Date(Date.now() - 3_600_000)) : flag("all") ? undefined : isNull(leads.siteCheckedAt))).orderBy(asc(random));
-const missing = flag("retry") || flag("all") ? [] : await db.select({ id: leads.id }).from(leads)
-  .where(and(part, isNull(leads.website), inArray(leads.siteStatus, ["unchecked", "unlisted"]), isNull(leads.siteCheckedAt))).orderBy(asc(random));
+const missing = flag("retry") ? [] : await db.select({ id: leads.id }).from(leads)
+  .where(and(part, isNull(leads.website), inArray(leads.siteStatus, ["unchecked", "unlisted"]), flag("all") ? undefined : isNull(leads.siteCheckedAt))).orderBy(asc(random));
 const queue: Job[] = [...sites.map((l) => ({ id: l.id, host: hostOf(l.website), run: runSiteCheck })), ...missing.map((l) => ({ id: l.id, host: "", run: (id: number) => runSiteSearch(id) }))];
 console.log(`${sites.length} websites to open, ${missing.length} leads to find a website for`);
 
@@ -46,6 +48,13 @@ await Promise.all(Array.from({ length: atOnce }, async () => {
     if (++done % 100 === 0) console.log(`${done} of ${total}, ${Math.round((Date.now() - started) / 60000)} min: ${JSON.stringify(tally)}`);
   }
 }));
+// Once every website is known, look once more for the leads that turn out to be a branch of another.
+if (!stop) {
+  const ids = (await db.select({ id: leads.id }).from(leads).where(and(part, isNull(leads.website), eq(leads.siteStatus, "unlisted")))).map((l) => l.id);
+  let joined = 0;
+  await Promise.all(Array.from({ length: atOnce }, async () => { for (let id; !stop && (id = ids.pop()); ) if (((await joinBranch(id).catch(() => null))?.status ?? "unlisted") !== "unlisted") joined++; }));
+  if (joined) console.log(`${joined} more leads share the website of another lead`);
+}
 if (done < total) console.log(`Stopped at ${done} of ${total}. ${(await online()) ? "" : "This machine is offline. "}Run the same command to carry on.`);
 await report();
 await client.end();

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { analyse, checkSite, classifyFailure, knownDestination, likelyHosts, mentionsBusiness, scriptedRedirect } from "../lib/site-check";
+import { analyse, checkSite, classifyFailure, knownDestination, likelyHosts, mentionsBusiness, robotCheck, scriptedRedirect, showsContact } from "../lib/site-check";
 
 const page = (head: string, body: string) => `<html><head><title>Krogs</title>${head}</head><body>${body}${"Ēdienkarte un rezervācijas. ".repeat(10)}</body></html>`;
 const modern = '<meta name="viewport" content="width=device-width"><meta name="description" content="Krogs Rīgā">';
@@ -57,4 +57,21 @@ describe("whose page is it", () => {
   it("does not accept a common word as the name", () => expect(mentionsBusiness("Skaistumkopšanas salons Rīgā", { name: "Skaistumkopšanas salons", phone: null, email: null })).toBe(false));
   it("guesses likely addresses", () => expect(likelyHosts("Skaistumkopšanas salons Zīle, SIA")).toEqual(["skaistumkopsanassalonszile.lv", "skaistumkopsanas-salons-zile.lv", "zile.lv", "skaistumkopsanassalonszile.com"]));
   it("starts with an address inside the name", () => expect(likelyHosts("Riepas1.lv Riepu Serviss")[0]).toBe("riepas1.lv"));
+});
+
+describe("robot checks", () => {
+  const ask = (html: string, url = "https://a.lv/") => analyse(html, url, 2026, { name: "Reef-Expert", phone: null, email: null });
+  it.each([
+    ["Cloudflare", "<title>Just a moment...</title><body>Enable JavaScript and cookies to continue</body>"],
+    ["an equation", "<title>Security Check</title><body>Please solve the equation to continue. 3 + 4 = ?</body>"],
+    ["Anubis", '<title>Oh noes!</title><script src="/.within.website/x/cmd/anubis/static/js/main.mjs"></script><body>Access Denied</body>'],
+  ])("does not judge a site behind %s", (_, html) => expect(ask(html)).toMatchObject({ status: "unclear", refused: true }));
+  it("leaves a real page with a protected form alone", () => expect(robotCheck(page(modern, "Kontakti. Are you human? This form is protected by reCAPTCHA. Security check for cars"), "https://a.lv/")).toBeNull());
+  it("reads a coming soon page before asking whose it is", () => expect(analyse(`<title>Coming soon</title>${modern}<body>${"We open our doors in spring. ".repeat(25)}</body>`, "https://a.lv/", 2026, { name: "Molly", phone: null, email: null })).toMatchObject({ status: "outdated", mentions: true }));
+});
+
+describe("does a site list this place", () => {
+  const place = { name: "Terion", phone: null, email: null, address: "A. Čaka 124" };
+  it("finds the street and number", () => expect(showsContact("<p>A.Čaka iela 124, Rīga</p>", place)).toBe(true));
+  it("wants the same number", () => expect(showsContact("<p>A. Čaka iela 12</p><p>Čaka 1240</p>", place)).toBe(false));
 });
