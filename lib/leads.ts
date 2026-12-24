@@ -1,22 +1,35 @@
-import { and, asc, desc, eq, isNotNull, isNull, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { db } from "../db";
 import { leads, siteChecks, stageEvents, type Lead } from "../db/schema";
-import { SITE_STATUSES, type SiteStatus, type Stage } from "./constants";
+import { CONFIRMED, SITE_STATUSES, type SiteStatus, type Stage } from "./constants";
 import { checkSite, distinctive, findSite, fold, showsContact, sitePages, type Business, type SiteResult } from "./site-check";
 
 export type Filters = { id?: number; q?: string; city?: string; sector?: string; site?: SiteStatus | "leads"; stage?: Stage };
 export type Counts = { total: number; shown: number; city: Record<string, number>; sector: Record<string, number>; site: Record<string, number>; stage: Record<string, number> };
+/** Findings that show an old site, without the notes. */
+export const signs = sql<number>`(select count(*)::int from unnest(${leads.findings}) f where f !~ '^(No description for|Shares the website|Opens only|The map data|It shares its)')`;
+/** How good a lead is, from 0 to about 115. A site whose only fault is the missing secure connection may still look modern, so it
+ *  ranks below one with several signs of age. A business that is easy to reach and surely open goes first. A branch goes after its parent. */
+export const strength = sql<number>`case when ${leads.siteStatus} not in ('none', 'down', 'outdated', 'unlisted') then 0 else greatest(1,
+  case ${leads.siteStatus} when 'none' then 100 when 'down' then 85 when 'unlisted' then 35
+    else case when ${signs} >= 3 then 90 when ${signs} = 2 then 80 when exists (select 1 from unnest(${leads.findings}) f where f like 'No secure connection%') then 40 else 65 end end
+  + case when ${leads.phone} is null then 0 when ${leads.siteStatus} = 'unlisted' then 6 else 4 end
+  + case when ${leads.email} is null then 0 when ${leads.siteStatus} = 'unlisted' then 6 else 4 end
+  + case when coalesce(${leads.confidence}, 1) >= 0.895 then 7 when coalesce(${leads.confidence}, 1) < 0.695 then -15 else 0 end
+  + case when ${leads.siteStatus} = 'unlisted' and ${leads.facebook} is not null then 4 else 0 end
+  + case when ${leads.siteOf} is not null then -25 else 0 end
+  + case when exists (select 1 from unnest(${leads.findings}) f where f like 'It shares its %' or f like '%Check whether this is a branch%') then -15 else 0 end) end`;
 /** What a list row and a board card show. The drawer loads the rest. */
 const row = {
   id: leads.id, name: leads.name, sector: leads.sector, category: leads.category, city: leads.city, address: leads.address, lat: leads.lat, lng: leads.lng,
   phone: leads.phone, email: leads.email, website: leads.website, siteStatus: leads.siteStatus, stage: leads.stage, branches: leads.branches,
+  confidence: leads.confidence, siteOf: leads.siteOf, strength: strength.mapWith(Number).as("strength"), signs: signs.mapWith(Number).as("signs"),
   finding: sql<string | null>`${leads.findings}[1]`,
 };
-export type LeadRow = Pick<Lead, Exclude<keyof typeof row, "finding">> & { finding: string | null };
+export type LeadRow = Pick<Lead, Exclude<keyof typeof row, "finding" | "strength" | "signs">> & { finding: string | null; strength: number; signs: number };
 
 const MARKS = ["āčēģīķļņōŗšūžäöüõéáàèíóúñç", "acegiklnorsuzaouoeaaeiounc"];
 const plain = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
-const isLead = sql`${leads.siteStatus} in ('none', 'down', 'outdated', 'unlisted')`;
 
 /** Every word has to appear somewhere on the lead. Accents do not matter. */
 function matches(q = ""): SQL | undefined {
@@ -27,13 +40,13 @@ function matches(q = ""): SQL | undefined {
 }
 const where = (f: Filters) => and(
   f.id ? eq(leads.id, f.id) : undefined, matches(f.q), f.city ? eq(leads.city, f.city) : undefined, f.sector ? eq(leads.sector, f.sector) : undefined,
-  f.site === "leads" ? isLead : f.site ? eq(leads.siteStatus, f.site) : undefined, f.stage ? eq(leads.stage, f.stage) : undefined,
+  f.site === "leads" ? inArray(leads.siteStatus, CONFIRMED) : f.site ? eq(leads.siteStatus, f.site) : undefined, f.stage ? eq(leads.stage, f.stage) : undefined,
 );
 
-/** Best opportunity first: the site_status enum is declared in that order. Businesses that are surely open go before doubtful ones. */
+/** Best opportunity first. The rest follow in the order of the site_status enum, and businesses that are surely open go before doubtful ones. */
 export const listLeads = (f: Filters, limit: number, offset = 0): Promise<LeadRow[]> =>
   db.select(row).from(leads).where(where(f))
-    .orderBy(leads.siteStatus, desc(sql`round(coalesce(${leads.confidence}, 1)::numeric, 1)`), leads.name, leads.id).limit(limit).offset(offset);
+    .orderBy(desc(sql`strength`), leads.siteStatus, desc(sql`round(coalesce(${leads.confidence}, 1)::numeric, 1)`), leads.name, leads.id).limit(limit).offset(offset);
 
 /** [id, lat, lng, position in SITE_STATUSES] for each lead on the map. Arrays keep thousands of pins small. */
 export async function listPins(f: Filters): Promise<[number, number, number, number][]> {
@@ -50,7 +63,7 @@ export async function countLeads(f: Filters): Promise<Counts> {
   for (const c of cells) {
     const ok = {
       city: !f.city || c.city === f.city, sector: !f.sector || c.sector === f.sector, stage: !f.stage || c.stage === f.stage,
-      site: !f.site || (f.site === "leads" ? SITE_STATUSES.indexOf(c.site) < 4 : c.site === f.site),
+      site: !f.site || (f.site === "leads" ? CONFIRMED.includes(c.site) : c.site === f.site),
     };
     const facets = ["city", "sector", "site", "stage"] as const;
     for (const k of facets) if (c[k] && facets.every((o) => o === k || ok[o])) out[k][c[k]] = (out[k][c[k]] ?? 0) + c.n;
@@ -61,9 +74,10 @@ export async function countLeads(f: Filters): Promise<Counts> {
 }
 
 export async function getLead(id: number) {
-  const [lead] = await db.select().from(leads).where(eq(leads.id, id));
-  if (!lead) return null;
-  return { lead, history: await db.select().from(stageEvents).where(eq(stageEvents.leadId, id)).orderBy(asc(stageEvents.id)) };
+  const [found] = await db.select({ lead: leads, finding: row.finding, strength: row.strength, signs: row.signs }).from(leads).where(eq(leads.id, id));
+  if (!found) return null;
+  const { lead, ...rank } = found;
+  return { lead: { ...lead, ...rank }, history: await db.select().from(stageEvents).where(eq(stageEvents.leadId, id)).orderBy(asc(stageEvents.id)) };
 }
 
 export async function moveStage(id: number, to: Stage) {
@@ -164,14 +178,16 @@ export async function findParent(lead: Lead, pages: typeof sitePages = sitePages
         own ? sql`position(${own} in lower(${leads.website})) > 0` : undefined, ...words.map((w) => sql`position(${w} in ${name}) > 0`)))).orderBy(asc(leads.id));
   const named = kin.filter((k) => { const core = distinctive(k.name); return core.length > 0 && core.every((w) => words.includes(w)); });
   const squeezed = fold(lead.name).replace(/[^\p{L}\p{N}]/gu, ""), label = (k: Kin) => hostOf(k.website!).split(".")[0].replace(/-/g, "");
-  const related = (k: Kin) => distinctive(k.name).some((w) => words.includes(w)) || [label(k), distinctive(k.name).join("")].some((x) => x.length > 3 && squeezed.includes(x));
+  const alike = (k: Kin) => named.includes(k) || [label(k), distinctive(k.name).join("")].some((x) => x.length > 3 && squeezed.includes(x));
   const at = own ? kin.filter((k) => hostOf(k.website!) === own) : [], email = kin.filter((k) => lead.email && k.email?.toLowerCase() === lead.email.toLowerCase()), phone = kin.filter((k) => lead.phone && k.phone === lead.phone);
+  // In another category a single shared word is not enough.
+  const related = (k: Kin) => alike(k) || ((k.sector === lead.sector || at.includes(k)) && distinctive(k.name).some((w) => words.includes(w)));
   const sure = (list: Kin[], why: string) => { const fit = list.filter(related); return fit.length ? { parent: fit.find((k) => k.city === lead.city) ?? fit[0], why } : null; };
   const proof = sure(at, "its email is at that website") ?? sure(email, "same email") ?? sure(phone, "same phone");
   if (proof) return proof;
   // A name that many websites carry is an ordinary word.
   const sites = [...new Map(named.map((k) => [hostOf(k.website!), k])).values()];
-  if (sites.length <= 4) for (const k of sites) if (showsContact(await pages(k.website!).catch(() => ""), lead)) return { parent: k, why: "that website lists this place" };
+  if (sites.length <= 4) for (const k of sites) if (showsContact(await pages(k.website!).catch(() => ""), k.sector === lead.sector ? lead : { ...lead, address: null })) return { parent: k, why: "that website lists this place" };
   const twin = sites.length === 1 && sites[0].sector === lead.sector && label(sites[0]) === distinctive(sites[0].name).join("") ? sites[0] : undefined;
   if (twin && twin.city === lead.city && label(twin).length >= 6 && squeezed.startsWith(label(twin))) return { parent: twin, why: "same name, city and category" };
   const other = phone[0] ?? email[0] ?? at[0];

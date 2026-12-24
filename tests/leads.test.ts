@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { SiteResult } from "../lib/site-check";
+import { why } from "../lib/strength";
 
 const url = process.env.TEST_DATABASE_URL;
 if (url) process.env.DATABASE_URL = url;
@@ -125,6 +126,29 @@ describe.skipIf(!url)("leads in the database", async () => {
     await db.update(leads).set({ name: "Šķūnis Žagars", city: "Rīga", sector: "testing" }).where(eq(leads.id, id));
     expect((await listLeads({ q: "zagars skunis", sector: "testing" }, 10)).map((l) => l.id)).toEqual([id]);
     expect(await countLeads({ sector: "testing", site: "ok" })).toMatchObject({ shown: 0, site: { down: 1 }, city: {} });
+  });
+  it("ranks the strongest leads first", async () => {
+    const add = async (name: string, v: object) => made.push((await db.insert(leads).values({ source: "test", name, city: "Rangpils", ...v }).returning({ id: leads.id }))[0].id);
+    const old = ["Not set up for phone screens", "Copyright line still says 2014"], http = "No secure connection, so browsers mark it as Not secure";
+    await add("fine", { siteStatus: "ok" });
+    await add("only http", { siteStatus: "outdated", findings: [http, "No description for Google results"] });
+    await add("maybe, closed", { siteStatus: "unlisted", phone: "1", confidence: 0.5 });
+    await add("maybe, sure", { siteStatus: "unlisted", phone: "1", email: "a@b.lv", confidence: 1 });
+    await add("old", { siteStatus: "outdated", findings: [http, ...old], confidence: 1 });
+    await add("none", { siteStatus: "none" });
+    const rows = await listLeads({ city: "Rangpils" }, 10);
+    expect(rows.map((l) => l.name)).toEqual(["none", "old", "maybe, sure", "only http", "maybe, closed", "fine"]);
+    expect(rows.map(why)).toEqual(["Has no website, no contact details", "3 signs of an old site, no contact details", "No website found, phone and email", `${http}, no contact details`, "No website found, phone only, may be closed", null]);
+    expect(await countLeads({ city: "Rangpils", site: "leads" })).toMatchObject({ shown: 3 });
+  });
+  it("wants more than an address or one shared word in another category", async () => {
+    const [p] = await db.insert(leads).values({ source: "test", name: "Hotel Felicita", sector: "hotels", city: "Rangpils", website: "https://hotelfelicita.test", siteStatus: "ok" }).returning();
+    const [b] = await db.insert(leads).values({ source: "test", name: "Felicita salons", sector: "beauty", city: "Rangpils", address: "Stirnu iela 32b", phone: "+37129000001", siteStatus: "unlisted" }).returning();
+    made.push(p.id, b.id);
+    await joinBranch(b.id, async () => "Stirnu iela 32b");
+    expect((await db.select().from(leads).where(eq(leads.id, b.id)))[0]).toMatchObject({ siteStatus: "unlisted", siteOf: null });
+    await joinBranch(b.id, async () => "29 000 001");
+    expect((await db.select().from(leads).where(eq(leads.id, b.id)))[0].siteOf).toBe(p.id);
   });
   it("records each stage move once", async () => {
     await moveStage(id, "contacted"); await moveStage(id, "contacted");

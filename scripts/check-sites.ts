@@ -22,6 +22,9 @@ type Job = { id: number; host: string; run: typeof runSiteCheck | ((id: number) 
 const hostOf = (w: string | null) => (w ?? "").replace(/^\w+:\/\//, "").replace(/^www\./, "").split("/")[0].toLowerCase();
 // Branches look for their parent again. If the run stops halfway, the usual command finishes them.
 if (flag("all")) await db.update(leads).set({ siteOf: null, website: null, siteStatus: "unlisted", siteCheckedAt: null, findings: [] }).where(and(part, isNotNull(leads.siteOf)));
+// An address guessed from the email was removed when its page did not mention the business. Judge that page again too.
+if (flag("all")) await db.update(leads).set({ website: sql`'https://' || lower(split_part(${leads.email}, '@', 2))`, websiteGuessed: true, siteStatus: "unchecked", siteCheckedAt: null, findings: [] })
+  .where(and(part, isNull(leads.website), sql`${leads.email} like '%_@_%._%'`, sql`exists (select 1 from unnest(${leads.findings}) f where f like 'No website listed. Its email is at %')`));
 const sites = await db.select({ id: leads.id, website: leads.website }).from(leads).where(and(part, isNotNull(leads.website), isNull(leads.siteOf),
   flag("all") ? undefined : eq(leads.siteStatus, "unchecked"),
   flag("retry") ? lt(leads.siteCheckedAt, new Date(Date.now() - 3_600_000)) : flag("all") ? undefined : isNull(leads.siteCheckedAt))).orderBy(asc(random));

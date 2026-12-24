@@ -22,8 +22,9 @@ export const SITE_COLOR: Record<SiteStatus, [string, string, string]> = {
   unlisted: ["#5fe08a", "#17c9a0", "#b6f05a"], unchecked: ["#9288c4", "#7a70ad", "#a9a0d6"], closed: ["#6f6699", "#574e82", "#81779f"],
   unclear: ["#5b7fd6", "#3d5bb8", "#7ea6f0"], ok: ["#1fb8f5", "#16dcf0", "#3a6bff"],
 };
-/** Worth a pitch. */
-export const LEAD_STATUSES: SiteStatus[] = ["none", "down", "outdated", "unlisted"];
+/** Checked and worth a pitch. "unlisted" is worth one too, but nobody has confirmed that those businesses have no website. */
+export const CONFIRMED: SiteStatus[] = ["none", "down", "outdated"];
+export const LEAD_STATUSES: SiteStatus[] = [...CONFIRMED, "unlisted"];
 
 /** Categories and cities are data: add one in config/, not here. */
 export const SECTORS = categories.map((c) => c.key);
