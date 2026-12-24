@@ -6,8 +6,14 @@ import { checkSite, distinctive, findSite, fold, showsContact, sitePages, type B
 
 export type Filters = { id?: number; q?: string; city?: string; sector?: string; site?: SiteStatus | "leads"; stage?: Stage };
 export type Counts = { total: number; shown: number; city: Record<string, number>; sector: Record<string, number>; site: Record<string, number>; stage: Record<string, number> };
+const MARKS = ["āčēģīķļņōŗšūžäöüõéáàèíóúñç", "acegiklnorsuzaouoeaaeiounc"];
 /** Findings that show an old site, without the notes. */
 export const signs = sql<number>`(select count(*)::int from unnest(${leads.findings}) f where f !~ '^(No description for|Shares the website|Opens only|The listed page|The map data|It shares its)')`;
+/** Public bodies, churches and associations, told by the name or by an email at a city's or the state's domain. They rarely buy a website. */
+export const institution = sql<boolean>`(
+  (translate(lower(${leads.name}), ${MARKS[0]}, ${MARKS[1]}) ~ ${"\\m(biedriba|arodbiedriba|draudzes?|nodibinajums|pasvaldib\\w*|novada|kooperativs|ipasnieku|federacija|savieniba|valsts|kristig\\w*|evangel\\w*|luteran\\w*|katolu|labdarib\\w*|caritas|diakonij\\w*|(muzikas|makslas|sporta) skola|music school|art school|vidusskola|pamatskola|tehnikums|koledza|slimnica|informacijas centrs|tourist information)\\M"}
+    and translate(lower(${leads.name}), ${MARKS[0]}, ${MARKS[1]}) !~ ${"\\m(sia|privat\\w*|private|yamaha|gramatnica)\\M"})
+  or coalesce(lower(${leads.email}) ~ ${"@([a-z0-9-]+\\.)*(gov|riga|daugavpils|liepaja|jelgava|jurmala|ventspils|rezekne|valmiera|valmierasnovads|ogresnovads|jekabpils|salaspils|marupe|tukums|cesis|cesunovads|sigulda|kuldiga|kuldigasnovads|olaine|bauskasnovads|saldus|talsi)(\\.edu)?\\.lv$"}, false))`;
 /** How good a lead is, from 0 to about 115. A site whose only fault is the missing secure connection may still look modern, so it
  *  ranks below one with several signs of age. Many businesses with a dead website have closed, so those rank high only once a person saw
  *  that the business is active. A business that is easy to reach and surely open goes first. A branch goes after its parent. */
@@ -19,7 +25,7 @@ export const strength = sql<number>`case when ${leads.siteStatus} not in ('none'
   + case when ${leads.active} then case ${leads.siteStatus} when 'down' then 35 else 10 end when not ${leads.active} then -60
       when coalesce(${leads.confidence}, 1) >= 0.895 then 7 when coalesce(${leads.confidence}, 1) < 0.695 then -15 else 0 end
   + case when ${leads.siteStatus} = 'unlisted' and ${leads.facebook} is not null then 4 else 0 end
-  + case when ${leads.siteOf} is not null then -25 else 0 end
+  + case when ${leads.siteOf} is not null then -25 else 0 end + case when ${institution} then -60 else 0 end
   + case when exists (select 1 from unnest(${leads.findings}) f where f like 'It shares its %' or f like '%Check whether this is a branch%') then -15 else 0 end) end`;
 /** Between equally strong leads: seen active, more signs of an old site, more ways to reach them, then the surest and freshest map data. */
 const ties = [sql`${leads.active} desc nulls last`, desc(sql`case when ${leads.siteStatus} = 'outdated' then ${signs} else 0 end`),
@@ -30,12 +36,11 @@ export const ranking = [desc(sql`strength`), leads.siteStatus, ...ties, asc(lead
 const row = {
   id: leads.id, name: leads.name, sector: leads.sector, category: leads.category, city: leads.city, address: leads.address, lat: leads.lat, lng: leads.lng,
   phone: leads.phone, email: leads.email, website: leads.website, siteStatus: leads.siteStatus, stage: leads.stage, branches: leads.branches,
-  confidence: leads.confidence, siteOf: leads.siteOf, active: leads.active, strength: strength.mapWith(Number).as("strength"), signs: signs.mapWith(Number).as("signs"),
+  confidence: leads.confidence, siteOf: leads.siteOf, active: leads.active, institution: institution.as("institution"), strength: strength.mapWith(Number).as("strength"), signs: signs.mapWith(Number).as("signs"),
   finding: sql<string | null>`${leads.findings}[1]`,
 };
-export type LeadRow = Pick<Lead, Exclude<keyof typeof row, "finding" | "strength" | "signs">> & { finding: string | null; strength: number; signs: number };
+export type LeadRow = Pick<Lead, Exclude<keyof typeof row, "finding" | "strength" | "signs" | "institution">> & { finding: string | null; strength: number; signs: number; institution: boolean };
 
-const MARKS = ["āčēģīķļņōŗšūžäöüõéáàèíóúñç", "acegiklnorsuzaouoeaaeiounc"];
 const plain = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
 /** Every word has to appear somewhere on the lead. Accents do not matter. */
@@ -81,7 +86,7 @@ export async function countLeads(f: Filters): Promise<Counts> {
 }
 
 export async function getLead(id: number) {
-  const [found] = await db.select({ lead: leads, finding: row.finding, strength: row.strength, signs: row.signs }).from(leads).where(eq(leads.id, id));
+  const [found] = await db.select({ lead: leads, finding: row.finding, strength: row.strength, signs: row.signs, institution: row.institution }).from(leads).where(eq(leads.id, id));
   if (!found) return null;
   const { lead, ...rank } = found;
   return { lead: { ...lead, ...rank }, history: await db.select().from(stageEvents).where(eq(stageEvents.leadId, id)).orderBy(asc(stageEvents.id)) };

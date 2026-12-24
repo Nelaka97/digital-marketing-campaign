@@ -7,7 +7,7 @@ import { alias } from "drizzle-orm/pg-core";
 try { process.loadEnvFile(); } catch {}
 const { client, db } = await import("../db");
 const { leads } = await import("../db/schema");
-const { ranking, signs, strength } = await import("../lib/leads");
+const { institution, ranking, signs, strength } = await import("../lib/leads");
 const { grade, why } = await import("../lib/strength");
 const { CONFIRMED, LEAD_STATUSES, SECTOR_LABEL, SITE_LABEL, SITE_STATUSES } = await import("../lib/constants");
 
@@ -32,7 +32,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const file = process.argv[2];
   if (file) {
     const parent = alias(leads, "parent");
-    const rows = (await db.select({ lead: leads, parent: parent.name, strength: strength.mapWith(Number).as("strength"), signs: signs.mapWith(Number) }).from(leads).leftJoin(parent, eq(parent.id, leads.siteOf)).where(inArray(leads.siteStatus, LEAD_STATUSES)).orderBy(...ranking)).map((r) => ({ ...r.lead, parent: r.parent, strength: r.strength, signs: r.signs, finding: r.lead.findings[0] ?? null }));
+    const rows = (await db.select({ lead: leads, parent: parent.name, strength: strength.mapWith(Number).as("strength"), signs: signs.mapWith(Number), institution }).from(leads).leftJoin(parent, eq(parent.id, leads.siteOf)).where(inArray(leads.siteStatus, LEAD_STATUSES)).orderBy(...ranking)).map((r) => ({ ...r.lead, parent: r.parent, strength: r.strength, signs: r.signs, institution: r.institution, finding: r.lead.findings[0] ?? null }));
     // A leading =, +, - or @ would run as a formula in a spreadsheet, so those cells start with an apostrophe. Phone numbers are safe.
     const cell = (v: unknown) => { const t = String(v ?? ""); return `"${(/^[=@\-+]/.test(t) && !/^\+[\d ]+$/.test(t) ? `'${t}` : t).replaceAll('"', '""')}"`; };
     const lines = rows.map((l) => [grade(l), why(l), CONFIRMED.includes(l.siteStatus) ? "Yes" : "No", l.name, SECTOR_LABEL[l.sector ?? ""], l.category, l.city, l.address, l.phone, l.email, SITE_LABEL[l.siteStatus], l.findings.join("; "), l.website, l.facebook, l.confidence, l.active === null ? "" : l.active ? "Yes" : "No", l.activity, l.parent].map(cell).join(","));

@@ -71,7 +71,7 @@ const COMMON = new Set(("kafejnica restorans bistro bars salons studija centrs k
 /** Does the page show the phone, the email, or the distinctive part of the name? */
 export function mentionsBusiness(html: string, business: Business) {
   const digits = business.phone?.replace(/\D/g, "").slice(-8);
-  if (digits?.length === 8 && new RegExp([...digits].join("[\\s().\\-\\u00a0]*")).test(html)) return true;
+  if (digits?.length === 8 && new RegExp([...digits].join("(?:[\\s()./\\-\\u2013\\u00a0]|&nbsp;|&#160;)*")).test(html)) return true;
   if (business.email && html.toLowerCase().includes(business.email.toLowerCase())) return true;
   const page = fold(html);
   const words = (fold(business.name).match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => w.length > 3 && !COMMON.has(w));
@@ -274,7 +274,9 @@ export async function checkSite(address: string, business?: Business): Promise<S
         verdict.findings.push("The listed page forwards elsewhere, but the front page is a working site");
       }
       const from = domainOf(host), to = domainOf(new URL(r.url).hostname);
-      if (business && from !== to && from.split(".")[0] !== to.split(".")[0] && !verdict.mentions && ["ok", "outdated"].includes(verdict.status))
+      const label = (d: string) => d.split(".")[0].replaceAll("-", "");
+      const ownBrand = label(from) === label(to) || (!!business && distinctive(business.name).some((w) => label(to).includes(w))); // moved to its new domain
+      if (business && from !== to && !ownBrand && !verdict.mentions && ["ok", "outdated"].includes(verdict.status))
         return { ...base, status: "unclear", findings: [`The address forwards to ${to}, which does not mention the business`], mentions: false };
       if (new URL(url).hostname !== host && errors.length && verdict.status !== "down")
         verdict.findings.push(`Opens only ${other.startsWith("www.") ? "with" : "without"} www in front, so the listed address fails`);
@@ -292,34 +294,55 @@ export async function checkSite(address: string, business?: Business): Promise<S
   return { ...classifyFailure(errors, dns), httpStatus, finalUrl: null };
 }
 
-/** Addresses the business would most likely use, such as "Salons Zīle" at salonszile.lv, salons-zile.lv or zile.lv. */
-export function likelyHosts(name: string): string[] {
+/** Addresses the business would most likely use, best guess first. "Troks Detailing Auto" may be at troksdetailingauto.lv,
+ *  troksdetailing.lv or troks.lv. Most of them do not exist, so they cost no more than a name lookup. */
+export function likelyHosts(name: string, email: string | null = null): string[] {
   const own = /\b([a-z0-9-]{3,}\.(?:lv|com|eu))\b/.exec(fold(name))?.[1];
   const words = (fold(name.split(/[|/(]| - /)[0]).match(/[a-z0-9]+/g) ?? []).filter((w) => w !== "sia" && w !== "un" && w !== "and");
-  const rare = words.filter((w) => !COMMON.has(w));
-  const names = [words.join(""), words.join("-"), rare.join(""), rare.join("-")].filter((s) => s.length >= 4 && s.length <= 40);
-  return [...new Set([...(own ? [own] : []), ...names.map((n) => `${n}.lv`), ...names.slice(0, 1).map((n) => `${n}.com`)])].slice(0, 6);
+  const rare = words.filter((w) => !COMMON.has(w)), fits = (s: string) => s.length >= 4 && s.length <= 40;
+  const full = words.join(""), two = words.slice(0, 2).some((w) => !COMMON.has(w)) ? words.slice(0, 2).join("") : "", one = COMMON.has(words[0]) ? "" : words[0] ?? "";
+  const [box = "", at = ""] = (email ?? "").toLowerCase().split("@"); // troksdetailing@gmail.com
+  const mailbox = /^(gmail|inbox)\./.test(at) && /^[a-z-]{6,}$/.test(box) && rare.some((w) => w.length > 3 && box.includes(w)) ? box : "";
+  const lv = [full, words.join("-"), rare.join(""), rare.join("-"), two, mailbox, one].filter(fits).map((n) => `${n}.lv`);
+  const abroad = [full, two].filter(fits).flatMap((n) => [`${n}.com`, `${n}.eu`]);
+  return [...new Set([...(own ? [own] : []), ...lv.slice(0, 1), ...abroad.slice(0, 2), ...lv.slice(1), ...abroad.slice(2)])].slice(0, 10);
+}
+
+/** Up to "most" pages of the same site that may hold contacts or a list of addresses. */
+function placeLinks(html: string, url: string, most: number) {
+  const out = new Set<string>();
+  for (const m of html.matchAll(/<a\b[^>]*?href=["']([^"'#]+)["'][^>]*>([\s\S]{0,200}?)<\/a>/gi)) {
+    if (out.size >= most) break;
+    if (!PLACES.test(`${m[1].replace(/^https?:\/\/[^/]+/, "")} ${m[2].replace(/<[^>]+>/g, " ")}`) || !URL.canParse(m[1], url)) continue;
+    const next = new URL(m[1], url);
+    if (next.origin === new URL(url).origin && next.href !== url) out.add(next.href);
+  }
+  return [...out];
 }
 
 /** Looks for a website that the listing does not mention. Only a page showing the same phone or email counts as a match. */
 export async function findSite(business: Business): Promise<{ website: string | null; tried: string[]; offline?: boolean }> {
   const proof = { ...business, name: "" };
-  const tried = likelyHosts(business.name);
+  const tried = likelyHosts(business.name, business.email);
+  if (!business.phone && !business.email) return { website: null, tried: [] }; // nothing to recognise it by
+  const resolves = (host: string) => lookup(host).then(() => true, (e) => (e.code === "ENOTFOUND" ? false : null));
   for (const host of tried) {
-    const found = await lookup(host).then(() => true, (e) => (e.code === "ENOTFOUND" ? false : null));
+    let found = await resolves(host);
+    // A busy machine can fail to find a name that exists, so ask again, and ask a public server about the best guess.
+    if (found === null || (found === false && host === tried[0] && (await publicLookup(host)) === "exists")) found = await resolves(host);
     if (!found) continue;
-    for (const scheme of ["https", "http"]) {
+    for (const start of [`https://${host}/`, `https://www.${host}/`, `http://${host}/`]) {
       try {
-        const r = await get(`${scheme}://${host}/`);
-        if (r.known || r.status !== 200) break;
+        const r = await get(start);
+        if (r.known) break;
+        if (r.status !== 200) continue;
         if (mentionsBusiness(r.html, proof)) return { website: new URL(r.url).origin, tried };
-        const contact = read(r.html).tags.find((t) => t.name === "a" && /kontakt|contact|sazin/i.test(t.attrs.href ?? ""))?.attrs.href;
-        if (contact && URL.canParse(contact, r.url)) {
-          const c = await get(new URL(contact, r.url).href);
-          if (!c.known && c.status === 200 && mentionsBusiness(c.html, proof)) return { website: new URL(r.url).origin, tried };
+        for (const page of placeLinks(r.html, r.url, 3)) {
+          const c = await get(page).catch(() => null);
+          if (c && !c.known && c.status === 200 && mentionsBusiness(c.html, proof)) return { website: new URL(r.url).origin, tried };
         }
         break;
-      } catch {}
+      } catch (e) { if (/timeout|abort/i.test(errorCode(e))) break; }
     }
   }
   return { website: null, tried, offline: tried.length > 0 && !(await online()) };
@@ -340,13 +363,9 @@ export function sitePages(website: string): Promise<string> {
       try {
         const r = await get(queue[i]);
         if (r.known || r.status !== 200 || robotCheck(r.html, r.url)) { if (i === 0 && r.status !== 404) break; continue; }
-        all += ` ${r.html.slice(0, 600_000)}`;
+        all += ` ${r.html.replace(/<(style|svg)\b[\s\S]*?<\/\1>/gi, "").slice(0, 1_000_000)}`; // the footer often holds the phone
         if (i > 1) continue;
-        for (const m of r.html.matchAll(/<a\b[^>]*?href=["']([^"'#]+)["'][^>]*>([\s\S]{0,200}?)<\/a>/gi)) {
-          if (!PLACES.test(`${m[1].replace(/^https?:\/\/[^/]+/, "")} ${m[2].replace(/<[^>]+>/g, " ")}`) || !URL.canParse(m[1], r.url)) continue;
-          const next = new URL(m[1], r.url);
-          if (next.origin === new URL(r.url).origin && !seen.has(next.href) && queue.length < 6) { seen.add(next.href); queue.push(next.href); }
-        }
+        for (const next of placeLinks(r.html, r.url, 4)) if (!seen.has(next) && queue.length < 6) { seen.add(next); queue.push(next); }
       } catch { if (i === 0) break; }
     }
     return all;

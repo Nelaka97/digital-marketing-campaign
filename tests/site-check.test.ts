@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { analyse, checkSite, classifyFailure, knownDestination, likelyHosts, mentionsBusiness, robotCheck, scriptedRedirect, showsContact } from "../lib/site-check";
+import { lookup } from "node:dns/promises";
+import { analyse, checkSite, classifyFailure, findSite, knownDestination, likelyHosts, mentionsBusiness, robotCheck, scriptedRedirect, showsContact } from "../lib/site-check";
+
+vi.mock("node:dns/promises", () => ({ lookup: vi.fn(async () => { throw Object.assign(new Error("no such name"), { code: "ENOTFOUND" }); }) }));
 
 const page = (head: string, body: string) => `<html><head><title>Krogs</title>${head}</head><body>${body}${"Ēdienkarte un rezervācijas. ".repeat(10)}</body></html>`;
 const modern = '<meta name="viewport" content="width=device-width"><meta name="description" content="Krogs Rīgā">';
@@ -53,9 +56,18 @@ describe("whose page is it", () => {
   it("accepts another Latvian page that does not name the business", () => expect(judge("Sākums", "Mēs strādājam Rīgā katru dienu. ".repeat(30))).toMatchObject({ status: "ok", mentions: false }));
   it("spots a server's default page", () => expect(judge("Apache2 Debian Default Page: It works", "").status).toBe("down"));
   it("calls an unfinished page outdated", () => expect(judge("Zelta Karote", "Under construction").status).toBe("outdated"));
+  it("finds a phone split by coded spaces", () => expect(mentionsBusiness("+371&nbsp;67&nbsp;123&nbsp;456", { ...krogs, name: "", email: null })).toBe(true));
   it("finds a phone however it is written", () => expect(mentionsBusiness("<a>(+371) 67 12-34 56</a>", { ...krogs, name: "", email: null })).toBe(true));
   it("does not accept a common word as the name", () => expect(mentionsBusiness("Skaistumkopšanas salons Rīgā", { name: "Skaistumkopšanas salons", phone: null, email: null })).toBe(false));
-  it("guesses likely addresses", () => expect(likelyHosts("Skaistumkopšanas salons Zīle, SIA")).toEqual(["skaistumkopsanassalonszile.lv", "skaistumkopsanas-salons-zile.lv", "zile.lv", "skaistumkopsanassalonszile.com"]));
+  it("guesses likely addresses, the whole name first", () => {
+    expect(likelyHosts("Troks Detailing Auto pulēšana", "troksdetailing@gmail.com")).toEqual(expect.arrayContaining(["troksdetailing.lv", "troks.lv"]));
+    expect(likelyHosts("The Snuggest Gastro&Pub")).toContain("thesnuggest.com");
+    expect(likelyHosts("Optimus Mēbeles")).toContain("optimus.lv");
+    expect(likelyHosts("Auto Placis")).toContain("autoplacis.eu");
+    expect(likelyHosts("SkinMedik")).toEqual(["skinmedik.lv", "skinmedik.com", "skinmedik.eu"]);
+    expect(likelyHosts("Skaistumkopšanas salons Zīle, SIA")).toEqual(expect.arrayContaining(["skaistumkopsanassalonszile.lv", "zile.lv"]));
+    expect(likelyHosts("Skaistumkopšanas salons Zīle, SIA")).not.toContain("skaistumkopsanas.lv");
+  });
   it("starts with an address inside the name", () => expect(likelyHosts("Riepas1.lv Riepu Serviss")[0]).toBe("riepas1.lv"));
 });
 
@@ -74,6 +86,25 @@ describe("does a site list this place", () => {
   const place = { name: "Terion", phone: null, email: null, address: "A. Čaka 124" };
   it("finds the street and number", () => expect(showsContact("<p>A.Čaka iela 124, Rīga</p>", place)).toBe(true));
   it("wants the same number", () => expect(showsContact("<p>A. Čaka iela 12</p><p>Čaka 1240</p>", place)).toBe(false));
+});
+
+describe("looking for an unlisted website", () => {
+  afterEach(() => { vi.unstubAllGlobals(); vi.mocked(lookup).mockImplementation((async () => { throw Object.assign(new Error("no such name"), { code: "ENOTFOUND" }); }) as never); });
+  const web = (pages: Record<string, string>) => vi.stubGlobal("fetch", async (u: URL | string) => (pages[String(u)] ? new Response(pages[String(u)]) : new Response("", { status: 404 })));
+  const exists = (...hosts: string[]) => vi.mocked(lookup).mockImplementation((async (h: string) => { if (hosts.includes(h)) return [{ address: "93.184.215.14", family: 4 }]; throw Object.assign(new Error("no"), { code: "ENOTFOUND" }); }) as never);
+  const snug = { name: "The Snuggest Gastro&Pub", phone: "+37122483543", email: null };
+  it("follows a contact link by its text, and asks for the phone", async () => {
+    exists("thesnuggest.com");
+    web({ "https://thesnuggest.com/": '<a href="/p3"><b>Contact us</b></a>', "https://thesnuggest.com/p3": "Call 22 483 543" });
+    expect((await findSite(snug)).website).toBe("https://thesnuggest.com");
+    web({ "https://thesnuggest.com/": "The Snuggest, tel. 22 000 000" });
+    expect((await findSite(snug)).website).toBeNull();
+  });
+  it("tries www when the bare address fails", async () => {
+    exists("thesnuggest.com", "www.thesnuggest.com");
+    web({ "https://www.thesnuggest.com/": "22483543" });
+    expect((await findSite(snug)).website).toBe("https://www.thesnuggest.com");
+  });
 });
 
 describe("where an address leads", () => {
@@ -105,6 +136,10 @@ describe("where an address leads", () => {
   it("does not call a forward to somebody else's site fine", async () => {
     serve({ "https://bodite.test/": "https://blusa.test/", "https://blusa.test/": page(modern, "Tirgus Rīgā") });
     expect(await checkSite("https://bodite.test/", { ...hotel, name: "Bodīte" })).toMatchObject({ status: "unclear", findings: ["The address forwards to blusa.test, which does not mention the business"] });
+  });
+  it("accepts a forward to the brand's own new address", async () => {
+    serve({ "https://madara-eco.test/": "https://madaracosmetics.example/", "https://madaracosmetics.example/": page(modern, "Skin care") });
+    expect((await checkSite("https://madara-eco.test/", { ...hotel, name: "Madara Ecocosmetics" })).status).toBe("ok");
   });
   it("accepts a forward to the same name elsewhere, or to a site that names the business", async () => {
     serve({ "https://bodite.test/": "https://bodite.example/", "https://bodite.example/": page(modern, "Rīga"), "https://old.test/": "https://new.test/", "https://new.test/": page(modern, "Bodīte") });
