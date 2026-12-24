@@ -1,9 +1,6 @@
-import { SITE_LABEL, SITE_STATUSES, STAGE_LABEL, STAGES, type SiteStatus, type Stage } from "@/lib/constants";
+import { SITE_COLOR, SITE_LABEL, SITE_STATUSES, STAGE_LABEL, STAGES, type SiteStatus, type Stage } from "@/lib/constants";
 
 const R = 28, ROUND = 2 * Math.PI * R;
-const ENDS: Record<SiteStatus, [string, string]> = {
-  none: ["#ff9500", "#ffe83b"], down: ["#ff4d5e", "#ff9a5c"], outdated: ["#8a2bff", "#ff2fd0"], unchecked: ["#7a70ad", "#a9a0d6"], ok: ["#16dcf0", "#3a6bff"],
-};
 const sum = (counts: Partial<Record<string, number>>) => Object.values(counts).reduce<number>((a, b) => a + (b ?? 0), 0);
 
 type Props = {
@@ -19,15 +16,16 @@ export function Overview({ bySite, byStage, site, stage, onSite, onStage }: Prop
       <div className="gauges" role="group" aria-label="Filter by website status">
         {SITE_STATUSES.map((s) => {
           const n = bySite[s] ?? 0;
+          if (s === "unchecked" && !n && site !== s) return null; // gone once every business has an outcome
           return (
             <button key={s} className={s} aria-pressed={site === s} title={`${n} of ${sites} leads`} onClick={() => onSite(s)}>
               <span className="gauge">
                 <svg viewBox="0 0 64 64" aria-hidden>
-                  <defs><linearGradient id={`ring-${s}`}><stop stopColor={ENDS[s][0]} /><stop offset="1" stopColor={ENDS[s][1]} /></linearGradient></defs>
+                  <defs><linearGradient id={`ring-${s}`}><stop stopColor={SITE_COLOR[s][1]} /><stop offset="1" stopColor={SITE_COLOR[s][2]} /></linearGradient></defs>
                   <circle className="rail" cx="32" cy="32" r={R} />
                   {n > 0 && <circle className="arc" cx="32" cy="32" r={R} stroke={`url(#ring-${s})`} strokeDasharray={`${(n / sites) * ROUND} ${ROUND}`} />}
                 </svg>
-                <b>{n}</b>
+                <b>{n.toLocaleString("en-GB")}</b>
               </span>
               {SITE_LABEL[s]}
             </button>
@@ -40,7 +38,7 @@ export function Overview({ bySite, byStage, site, stage, onSite, onStage }: Prop
           return (
             <button key={s} data-stage={s} aria-pressed={stage === s} title={`${n} of ${stages} leads`} onClick={() => onStage(s)}>
               <i className="tube" style={{ "--fill": n ? `max(11px, ${(n / stages) * 100}%)` : "0" } as React.CSSProperties} />
-              <span><b>{n}</b>{STAGE_LABEL[s]}</span>
+              <span><b>{n.toLocaleString("en-GB")}</b>{STAGE_LABEL[s]}</span>
             </button>
           );
         })}

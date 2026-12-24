@@ -1,6 +1,6 @@
 # Digital marketing campaign: leads dashboard
 
-Tracks small and mid-size Latvian businesses that have no website, or a broken or outdated one, from first find to signed client. The first category is restaurants in Riga.
+Tracks small and mid-size Latvian businesses that have no website, or a broken or outdated one, from first find to signed client. It covers the categories in `config/categories.json` and the cities in `config/cities.json`.
 
 ```
 collect places  ->  check websites  ->  review and shortlist  ->  contact  ->  replied / won / lost
@@ -24,15 +24,36 @@ The app has one shared password (`DASHBOARD_PASSWORD`, user name `leads`). It is
 
 | Command | What it does |
 | --- | --- |
-| `npm run import -- data/leads.json` | Adds leads from a file. Leads that were already imported are left alone. |
-| `npm run check-sites` | Opens each unchecked website and records what is wrong with it. `-- --all` checks every one again. |
-| `python3 scripts/collect_overture.py <release> data/leads.json` | Collects Riga restaurants and cafes from Overture Maps, ready to import. |
-| `python3 scripts/build_map.py <release>` | Redraws the Riga base map in `lib/riga-map.json`. |
+| `python3 scripts/collect_overture.py <release> data` | Collects businesses from Overture Maps into one file per city, ready to import. |
+| `npm run import -- data/riga.json ...` | Adds the new ones. A business that is already there keeps its stage, notes, website and verdict. |
+| `npm run check-sites` | Opens each unchecked website, and looks for a website for each lead without one. Stop it at any time and run it again to carry on. |
+| `npm run check-sites -- --retry` | Opens the failing sites again, an hour or more after their last check. |
+| `npm run report -- data/leads.csv` | Counts leads by city, category and status. With a file name, also writes the ones worth a pitch. |
+| `npm run verdicts -- data/verdicts.json` | Records what a person found out. Automatic checks never replace these. |
+| `python3 scripts/build_map.py <release>` | Draws the base maps that are missing in `public/maps`. |
 | `npm test`, `npm run lint`, `npm run typecheck` | Checks. |
+
+The Python scripts need `pip install pyarrow shapely`.
+
+### Add a category or a city
+
+Add it to `config/categories.json` (its paths in the [Overture category tree](https://docs.overturemaps.org/guides/places/)) or `config/cities.json` (its name and division type in Overture). Then run the collector, `build_map.py` for a new city, and the import. No code changes.
 
 The database tests run only when `TEST_DATABASE_URL` points to a migrated test database. They add and remove their own rows.
 
 After changing `db/schema.ts`, run `npm run db:generate` and `npm run db:migrate`.
+
+## What each status means
+
+| Status | Meaning |
+| --- | --- |
+| No website | Confirmed by a person, or the address only forwards to a social profile. |
+| Website down | Failed on two or three checks at least an hour apart, or shows a parked page or somebody else's site. |
+| Outdated | See the points below. |
+| Probably no website | None in the open data, and none with the business's phone or email at its email domain or likely addresses. |
+| Probably closed | The website is dead and the map data also doubts the business is open, or a person found that it closed. |
+| Can't confirm | The site refuses automatic checks, or a person could not settle it. The reason is on the lead. |
+| Website fine | Nothing to sell, as far as a check can tell. |
 
 ## How a website is judged
 
@@ -48,8 +69,9 @@ Two points or more marks it **outdated** (`analyse` in `lib/site-check.ts`).
 | Old CMS version | 1 |
 | jQuery 1.x | 1 |
 | Almost empty page | 1 |
+| Only an "under construction" page | 2 |
 
-A dead domain, server error, parked or for-sale page, or certificate warning marks it **down**. An address that only forwards to a social profile counts as **no website**. If the check itself could not finish, the lead keeps its last result.
+The checker tries https, the www or non-www twin, http, and the front page when a listed subpage is gone. When the machine itself is offline it stops without saving anything.
 
 ## Data
 

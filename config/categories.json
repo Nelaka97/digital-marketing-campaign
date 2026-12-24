@@ -1,0 +1,147 @@
+[
+  {
+    "key": "restaurants",
+    "label": "Restaurants, cafes and bars",
+    "include": [
+      "food_and_drink>restaurant",
+      "food_and_drink>casual_eatery",
+      "food_and_drink>non_alcoholic_beverage_venue",
+      "food_and_drink>alcoholic_beverage_venue>bar",
+      "food_and_drink>alcoholic_beverage_venue>lounge",
+      "food_and_drink>alcoholic_beverage_venue>beer_garden"
+    ],
+    "exclude": [
+      "food_and_drink>casual_eatery>cafe>internet_cafe",
+      "food_and_drink>casual_eatery>food_court"
+    ],
+    "names": "restoran|kafejnic|\\bkrogs\\b|\\bbistro|picerij|\\bcafe\\b|\\bpizza|kebab|\\bsushi"
+  },
+  {
+    "key": "beauty",
+    "label": "Beauty and hair",
+    "include": [
+      "lifestyle_services>personal_or_beauty_service",
+      "lifestyle_services>wellness_service>spa",
+      "lifestyle_services>wellness_service>massage_therapy"
+    ],
+    "exclude": [
+      "lifestyle_services>personal_or_beauty_service>shoe_repair",
+      "lifestyle_services>personal_or_beauty_service>life_coach"
+    ],
+    "names": "skaistum|frizet|frizier|barber|manikir|\\bnagi|\\bnagu|kosmetolog|skropst|masaz|\\bspa\\b|solarij|tattoo|\\bbeauty|\\blash|\\bbrow|\\bnails?\\b|\\bhair"
+  },
+  {
+    "key": "cars",
+    "label": "Car repair and service",
+    "include": [
+      "travel_and_transportation>vehicle_service"
+    ],
+    "exclude": [
+      "travel_and_transportation>vehicle_service>boat_service"
+    ],
+    "names": "autoservis|auto servis|autoremont|\\briepu|\\briepas|automazgat|virsbuv|car service"
+  },
+  {
+    "key": "health",
+    "label": "Dentists and clinics",
+    "include": [
+      "health_care"
+    ],
+    "exclude": [
+      "health_care>emergency_or_urgent_care_facility",
+      "health_care>medical_service>blood_and_plasma_donation_center"
+    ],
+    "names": "zobarst|stomatolog|\\bklinika|veselibas centr|fizioterap|\\bdental|\\bclinic"
+  },
+  {
+    "key": "hotels",
+    "label": "Hotels and guest houses",
+    "include": [
+      "lodging"
+    ],
+    "exclude": [],
+    "names": "viesnic|viesu nam|\\bhostel|\\bhotel|apartament|guest ?house"
+  },
+  {
+    "key": "construction",
+    "label": "Construction and renovation",
+    "include": [
+      "services_and_business>building_or_construction_service",
+      "services_and_business>home_service"
+    ],
+    "exclude": [
+      "services_and_business>home_service>television_service_provider",
+      "services_and_business>home_service>recycling_center",
+      "services_and_business>home_service>sewing_and_alterations",
+      "services_and_business>home_service>home_cleaning",
+      "services_and_business>home_service>pest_control_service",
+      "services_and_business>home_service>appliance_repair_service",
+      "services_and_business>home_service>key_and_locksmith",
+      "services_and_business>home_service>home_security",
+      "services_and_business>home_service>carpet_cleaning"
+    ],
+    "names": "buvniec|buvfirm|\\bremont|\\bjumti|\\bjumtu|santehnik|apdares darb"
+  },
+  {
+    "key": "fitness",
+    "label": "Fitness and dance",
+    "include": [
+      "sports_and_recreation>sport_or_fitness_facility",
+      "sports_and_recreation>sport_or_recreation_club>martial_arts_club"
+    ],
+    "exclude": [
+      "sports_and_recreation>sport_or_fitness_facility>sport_court",
+      "sports_and_recreation>sport_or_fitness_facility>sport_field",
+      "sports_and_recreation>sport_or_fitness_facility>skate_park",
+      "sports_and_recreation>sport_or_fitness_facility>race_track",
+      "sports_and_recreation>sport_or_fitness_facility>shooting_range",
+      "sports_and_recreation>sport_or_fitness_facility>paintball",
+      "sports_and_recreation>sport_or_fitness_facility>laser_tag",
+      "sports_and_recreation>sport_or_fitness_facility>bowling_alley",
+      "sports_and_recreation>sport_or_fitness_facility>pool_billiards",
+      "sports_and_recreation>sport_or_fitness_facility>miniature_golf_course",
+      "sports_and_recreation>sport_or_fitness_facility>skating_rink",
+      "sports_and_recreation>sport_or_fitness_facility>water_sport",
+      "sports_and_recreation>sport_or_fitness_facility>diving_center",
+      "sports_and_recreation>sport_or_fitness_facility>horse_riding",
+      "sports_and_recreation>sport_or_fitness_facility>horseback_riding_service"
+    ],
+    "names": "\\bfitnes|\\bgym\\b|\\bjoga|\\byoga|pilates|deju studij"
+  },
+  {
+    "key": "legal",
+    "label": "Legal and accounting",
+    "include": [
+      "services_and_business>legal_service",
+      "services_and_business>financial_service>accountant",
+      "services_and_business>professional_service>bookkeeper"
+    ],
+    "exclude": [
+      "services_and_business>legal_service>private_investigation"
+    ],
+    "names": "advokat|\\bjurist|juridisk|gramatved|\\bnotar|\\blaw\\b|accounting"
+  },
+  {
+    "key": "gifts",
+    "label": "Florists and gifts",
+    "include": [
+      "shopping>specialty_store>flowers_and_gifts_store",
+      "shopping>specialty_store>souvenir_store"
+    ],
+    "exclude": [],
+    "names": "\\bziedi\\b|\\bziedu\\b|florist|\\bflowers|\\bdavan|suvenir"
+  },
+  {
+    "key": "pets",
+    "label": "Vets and pets",
+    "include": [
+      "lifestyle_services>animal_or_pet_service",
+      "shopping>specialty_store>animal_and_pet_store"
+    ],
+    "exclude": [
+      "lifestyle_services>animal_or_pet_service>equine_service",
+      "lifestyle_services>animal_or_pet_service>animal_adoption_or_rescue"
+    ],
+    "names": "veterinar|\\bvet\\b|zooveikal|grooming|\\bsunu\\b|\\bkaku\\b"
+  }
+]

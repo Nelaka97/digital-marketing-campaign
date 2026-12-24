@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { analyse, checkSite, classifyFailure, knownDestination, scriptedRedirect } from "../lib/site-check";
+import { analyse, checkSite, classifyFailure, knownDestination, likelyHosts, mentionsBusiness, scriptedRedirect } from "../lib/site-check";
 
 const page = (head: string, body: string) => `<html><head><title>Krogs</title>${head}</head><body>${body}${"Ēdienkarte un rezervācijas. ".repeat(10)}</body></html>`;
 const modern = '<meta name="viewport" content="width=device-width"><meta name="description" content="Krogs Rīgā">';
@@ -19,7 +19,9 @@ describe("analyse", () => {
 
 describe("classifyFailure", () => {
   it("does not blame the site for our network", () => expect(classifyFailure(["Proxy response (403) !== 200 when HTTP Tunneling"]).status).toBe("unchecked"));
-  it("reports a missing domain as down", () => expect(classifyFailure(["ENOTFOUND", "ENOTFOUND"]).status).toBe("down"));
+  it("wants a second check before it calls a missing domain down", () => expect(classifyFailure(["ENOTFOUND", "ENOTFOUND"], "gone")).toMatchObject({ status: "unchecked", settle: { status: "down", checks: 2 } }));
+  it("does not call one timeout down", () => expect(classifyFailure(["TimeoutError"])).toMatchObject({ status: "unchecked", settle: { status: "down", checks: 3 } }));
+  it("notices that this machine is offline", () => expect(classifyFailure(["ENOTFOUND"], "offline").offline).toBe(true));
 });
 
 describe("mixed failures", () => {
@@ -28,9 +30,9 @@ describe("mixed failures", () => {
 
 describe("checkSite", () => {
   it.each(["http://127.0.0.1:5432", "http://localhost", "http://169.254.169.254/", "http://[::1]/"])("refuses %s", async (u) => {
-    expect((await checkSite(u)).findings).toEqual(["Not a public address"]);
+    expect((await checkSite(u)).findings).toEqual(["The listed website address does not lead to a public site"]);
   });
-  it("handles an address that is not one", async () => expect((await checkSite("http://")).status).toBe("unchecked"));
+  it("handles an address that is not one", async () => expect((await checkSite("http://")).status).toBe("unlisted"));
 });
 
 describe("redirects", () => {
@@ -40,4 +42,19 @@ describe("redirects", () => {
   it("knows a social profile is not a website", () => expect(knownDestination("www.facebook.com")?.status).toBe("none"));
   it("knows a domain seller", () => expect(knownDestination("www.fruits.co")?.status).toBe("down"));
   it("does not match look-alike hosts", () => expect(knownDestination("notfacebook.com")).toBeNull());
+});
+
+describe("whose page is it", () => {
+  const krogs = { name: "Kafejnīca Zelta Karote", phone: "+37167123456", email: "info@zeltakarote.lv" };
+  const judge = (title: string, body: string, b = krogs) => analyse(`<title>${title}</title>${modern}<body>${body}</body>`, "https://a.lv/", 2026, b);
+  it("spots a gambling site on a lapsed domain", () => expect(judge("Situs slot gacor | casino online", "Judi togel ".repeat(80))).toMatchObject({ status: "down", findings: ["The domain has been taken over by a gambling or spam site"] }));
+  it("keeps a real hotel that has a casino", () => expect(judge("Zelta Karote casino, slots and jackpot", "Rīga").status).toBe("ok"));
+  it("spots a foreign site without the business or Latvia", () => expect(analyse(`<title>Best shoes</title><a href="https://a.lv/">Home</a>${"Cheap running shoes with free delivery. ".repeat(30)}`, "https://a.lv/", 2026, krogs).status).toBe("down"));
+  it("accepts another Latvian page that does not name the business", () => expect(judge("Sākums", "Mēs strādājam Rīgā katru dienu. ".repeat(30))).toMatchObject({ status: "ok", mentions: false }));
+  it("spots a server's default page", () => expect(judge("Apache2 Debian Default Page: It works", "").status).toBe("down"));
+  it("calls an unfinished page outdated", () => expect(judge("Zelta Karote", "Under construction").status).toBe("outdated"));
+  it("finds a phone however it is written", () => expect(mentionsBusiness("<a>(+371) 67 12-34 56</a>", { ...krogs, name: "", email: null })).toBe(true));
+  it("does not accept a common word as the name", () => expect(mentionsBusiness("Skaistumkopšanas salons Rīgā", { name: "Skaistumkopšanas salons", phone: null, email: null })).toBe(false));
+  it("guesses likely addresses", () => expect(likelyHosts("Skaistumkopšanas salons Zīle, SIA")).toEqual(["skaistumkopsanassalonszile.lv", "skaistumkopsanas-salons-zile.lv", "zile.lv", "skaistumkopsanassalonszile.com"]));
+  it("starts with an address inside the name", () => expect(likelyHosts("Riepas1.lv Riepu Serviss")[0]).toBe("riepas1.lv"));
 });

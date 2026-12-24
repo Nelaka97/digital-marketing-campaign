@@ -3,7 +3,18 @@ import { BlockList, isIP } from "node:net";
 import { Parser } from "htmlparser2";
 import type { SiteStatus } from "./constants";
 
-export type SiteResult = { status: SiteStatus; findings: string[]; httpStatus: number | null; finalUrl: string | null };
+export type SiteResult = {
+  status: SiteStatus; findings: string[]; httpStatus: number | null; finalUrl: string | null;
+  /** One failure is not proof. This is the verdict for a site that failed on "checks" checks in a row, at least an hour apart. */
+  settle?: { status: SiteStatus; checks: number };
+  /** This machine has no working connection, so the result says nothing about the site. */
+  offline?: boolean;
+  /** The page shows the business's name, phone or email. */
+  mentions?: boolean;
+};
+/** What is known about the business. It tells its own page from one that took over the address. */
+export type Business = { name: string; phone: string | null; email: string | null };
+type Verdict = Pick<SiteResult, "status" | "findings" | "settle" | "offline" | "mentions">;
 
 const TIMEOUT = 15_000;
 const MAX_BYTES = 2_000_000;
@@ -41,13 +52,51 @@ export function scriptedRedirect(html: string): string | null {
 /** Some addresses need no page: they forward to a social profile or a domain seller. */
 export function knownDestination(host: string): { status: SiteStatus; findings: string[] } | null {
   const on = (list: string) => list.split(" ").some((d) => host === d || host.endsWith(`.${d}`));
-  if (on("facebook.com instagram.com linktr.ee wolt.com tripadvisor.com")) return { status: "none", findings: [`The address only forwards to ${host.replace(/^www\./, "")}`] };
-  if (on("fruits.co sedo.com sedoparking.com dan.com afternic.com hugedomains.com")) return { status: "down", findings: ["The domain is for sale"] };
+  if (on("facebook.com instagram.com linktr.ee wolt.com tripadvisor.com booking.com fresha.com wa.me youtube.com tiktok.com draugiem.lv")) return { status: "none", findings: [`The address only forwards to ${host.replace(/^www\./, "")}`] };
+  if (on("fruits.co sedo.com sedoparking.com dan.com afternic.com hugedomains.com parkingcrew.net bodis.com above.com domainmarket.com buydomains.com expireddomains.com undeveloped.com")) return { status: "down", findings: ["The domain is for sale"] };
+  return null;
+}
+
+const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+/** Words that many businesses share, so finding one on a page proves nothing. */
+const COMMON = new Set(("kafejnica restorans bistro bars salons studija centrs klinika serviss autoserviss birojs grupa group skaistumkopsanas zobarstniecibas zobarstnieciba "
+  + "viesnica hotel hostel apartments restaurant cafe coffee beauty studio salon clinic service center latvia latvija riga rigas jurmala jurmalas liepaja liepajas jelgava jelgavas daugavpils "
+  + "privatprakse prakse veikals ziedu ziedi frizetava masaza fitness sporta klubs auto dental pizza kebab sushi house nams iela the and par sia").split(" "));
+
+/** Does the page show the phone, the email, or the distinctive part of the name? */
+export function mentionsBusiness(html: string, business: Business) {
+  const digits = business.phone?.replace(/\D/g, "").slice(-8);
+  if (digits?.length === 8 && new RegExp([...digits].join("[\\s().\\-\\u00a0]*")).test(html)) return true;
+  if (business.email && html.toLowerCase().includes(business.email.toLowerCase())) return true;
+  const page = fold(html);
+  const words = (fold(business.name).match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => w.length > 3 && !COMMON.has(w));
+  return words.length > 0 && words.filter((w) => page.includes(w)).length >= Math.min(2, words.length);
+}
+
+const FOR_SALE = /domain (name )?(is |may be )?for sale|buy this domain|domain (is )?parked|parked (free|domain)|domēns ir (brīvs|pārdod)|this domain (has expired|is registered|name has expired)|account (has been )?suspended|index of \//i;
+const DEFAULT_PAGE = /(apache2?|nginx|plesk|cpanel|iis|centos|litespeed).{0,40}(default|welcome|test page|it works)|welcome to nginx|^\s*it works!|(isn't|is not|not) connected to a (website|site)|default web ?(site )?page|site not found|website (is )?(expired|unavailable)|web hosting by|domēns (ir )?(reģistrēts|novietots|nav piesaistīts)|this site can.t be reached/i;
+const UNFINISHED = /under construction|coming soon|(mājas)?lapa (tiek|ir) (izstrād|veidot|gatavot|būvēt)|lapa izstrādes stadijā|drīzumā (būs|šeit)|сайт (находится )?в разработке/i;
+const SPAM = /\b(casino|kazino|казино|slots?|gacor|judi|togel|sbobet|betting|bet365|1xbet|bahis|maxwin|pin-?up|jackpot|roulette|blackjack|viagra|cialis|porn|escort|sportsbook|baccarat|situs)\b/gi;
+const LOCAL = /latvi|латви|riga\b|rīg|рига|\+?371[\s\d(]|jūrmal|liepāj|jelgav|daugavpil|\biela\b|\.lv\b/i;
+
+/** An address that no longer shows the business: for sale, a server's empty page, or somebody else's site. */
+function takenOver(html: string, finalUrl: string, title: string, description: string, text: string, business?: Business): string | null {
+  const top = `${title} ${description} ${text.slice(0, 1500)}`;
+  if (FOR_SALE.test(top)) return "The address shows a parked, suspended or empty page";
+  if (text.length < 1500 && DEFAULT_PAGE.test(top)) return "The address shows only the hosting company's empty page";
+  if (!business || mentionsBusiness(html, business)) return null;
+  const spam = (s: string) => new Set((s.match(SPAM) ?? []).map((w) => w.toLowerCase())).size;
+  if (spam(`${title} ${description}`) >= 2 || spam(`${top} ${text.slice(1500, 6000)}`) >= 3) return "The domain has been taken over by a gambling or spam site";
+  const letters = text.match(/\p{L}/gu)?.length ?? 0;
+  const foreign = text.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Arabic}\p{Script=Hangul}]/gu)?.length ?? 0;
+  if (letters > 100 && foreign / letters > 0.25) return "The domain now shows an unrelated site in another language";
+  const others = html.replaceAll(new URL(finalUrl).hostname.replace(/^www\./, ""), ""); // its own address says nothing
+  if (text.length > 600 && !LOCAL.test(others)) return "The address shows a site that mentions neither the business nor Latvia, so the domain has probably changed hands";
   return null;
 }
 
 /** Scores a home page. Two points or more means it is worth offering a redesign. */
-export function analyse(html: string, finalUrl: string, year = new Date().getFullYear()): { status: SiteStatus; findings: string[] } {
+export function analyse(html: string, finalUrl: string, year = new Date().getFullYear(), business?: Business): Verdict {
   const { tags, meta, title, text } = read(html);
   const has = (...names: string[]) => tags.some((t) => names.includes(t.name));
   const scripts = tags.filter((t) => t.name === "script" && t.attrs.src).map((t) => t.attrs.src).join("\n");
@@ -55,8 +104,9 @@ export function analyse(html: string, finalUrl: string, year = new Date().getFul
   let score = 0;
   const hit = (points: number, text: string) => { score += points; findings.push(text); };
 
-  if (/domain (name )?(is )?for sale|buy this domain|domain (is )?parked|domēns ir (brīvs|pārdod)|account (has been )?suspended|index of \//i.test(`${title} ${text.slice(0, 1500)}`))
-    return { status: "down", findings: ["The address shows a parked, suspended or empty page"] };
+  const taken = takenOver(html, finalUrl, title, meta("description") ?? "", text, business);
+  if (taken) return { status: "down", findings: [taken] };
+  if (text.length < 400 && UNFINISHED.test(`${title} ${text}`)) hit(2, "Shows only an \"under construction\" page");
 
   if (finalUrl.startsWith("http:")) hit(2, "No secure connection, so browsers mark it as Not secure");
   if (meta("viewport") === undefined) hit(2, "Not set up for phone screens");
@@ -75,7 +125,7 @@ export function analyse(html: string, finalUrl: string, year = new Date().getFul
   if (text.length < 150 && !scripts) hit(1, "The home page is almost empty");
   // Useful in a pitch, but too common to call a site outdated on its own.
   if (!meta("description")?.trim()) findings.push("No description for Google results");
-  return { status: score >= 2 ? "outdated" : "ok", findings };
+  return { status: score >= 2 ? "outdated" : "ok", findings, ...(business && { mentions: mentionsBusiness(html, business) }) };
 }
 
 const privateNets = new BlockList();
@@ -94,6 +144,12 @@ async function assertPublic(url: URL) {
   if (found.some((a) => privateNets.check(a.address, a.family === 6 ? "ipv6" : "ipv4"))) throw new RefusedAddress("Not a public address");
 }
 
+/** Older Latvian sites often use windows-1257 instead of UTF-8. */
+function decode(bytes: Buffer, type: string | null) {
+  const label = /charset=["']?([\w-]+)/i.exec(`${type} ${bytes.subarray(0, 2048).toString("latin1")}`)?.[1];
+  try { return new TextDecoder(label ?? "utf-8").decode(bytes); } catch { return bytes.toString("utf8"); }
+}
+
 async function get(start: string) {
   const signal = AbortSignal.timeout(TIMEOUT);
   let url = new URL(start);
@@ -107,7 +163,7 @@ async function get(start: string) {
     const chunks: Uint8Array[] = [];
     let size = 0;
     if (res.body) for await (const c of res.body as unknown as AsyncIterable<Uint8Array>) { chunks.push(c); if ((size += c.length) > MAX_BYTES) break; }
-    const html = Buffer.concat(chunks).toString("utf8");
+    const html = decode(Buffer.concat(chunks), res.headers.get("content-type"));
     const jump = res.ok ? scriptedRedirect(html) : null;
     const target = jump && URL.canParse(jump, url) ? new URL(jump, url) : null;
     if (target && target.href !== url.href) { url = target; continue; }
@@ -122,39 +178,109 @@ export function errorCode(e: unknown): string {
   return `${x?.code ?? ""} ${x?.name ?? ""} ${x?.message ?? ""}`;
 }
 
-/** Turns failed attempts into a status. Anything that may be our own network's fault stays "unchecked". */
-export function classifyFailure(errors: string[]): { status: SiteStatus; findings: string[] } {
-  const all = errors.join("\n");
-  if (/proxy|tunnel|ENETUNREACH|EAI_AGAIN/i.test(all)) return { status: "unchecked", findings: ["Could not be checked from this network"] };
-  // The domain is only gone when both tries say so. One failed lookup can be our own network's.
-  if (/ENOTFOUND/.test(all)) return !errors.every((e) => /ENOTFOUND/.test(e)) ? { status: "unchecked", findings: ["The check gave mixed results, so open it by hand"] } :  { status: "down", findings: ["The domain does not lead anywhere"] };
-  if (/CERT|certificate|SELF_SIGNED|ALTNAME/i.test(all)) return { status: "down", findings: ["Browsers block it with a security certificate warning"] };
-  if (/ECONNREFUSED|ECONNRESET|socket/i.test(all)) return { status: "down", findings: ["The server refuses connections"] };
-  if (/timeout|abort/i.test(all)) return { status: "down", findings: ["The server did not answer within 15 seconds, on two tries"] };
-  return { status: "unchecked", findings: ["The check failed for an unknown reason"] };
+/** Asks a public DNS server, because one failed lookup can be our own network's. */
+export type Lookup = "gone" | "exists" | "unclear" | "offline";
+async function publicLookup(host: string): Promise<Lookup> {
+  for (let i = 0; i < 2; i++) {
+    try {
+      const r = await fetch(`https://dns.google/resolve?name=${encodeURIComponent(host)}&type=A`, { signal: AbortSignal.timeout(8000) });
+      const { Status, Answer } = await r.json() as { Status: number; Answer?: { type: number }[] };
+      if (Status === 3 || (Status === 0 && !Answer?.some((a) => a.type === 1))) return "gone";
+      return Status === 0 ? "exists" : "unclear";
+    } catch {}
+  }
+  return "offline";
 }
 
-export async function checkSite(address: string): Promise<SiteResult> {
+let probe = { at: 0, ok: Promise.resolve(true) };
+/** Is this machine online? Asked at most every ten seconds. */
+export function online() {
+  if (Date.now() - probe.at > 10_000) probe = { at: Date.now(), ok: publicLookup("dns.google").then((r) => r === "exists") };
+  return probe.ok;
+}
+
+/** Turns failed attempts into a status. Trouble that may pass, or may be our own network's fault, stays "unchecked". */
+export function classifyFailure(errors: string[], dns: Lookup | null = null): Verdict {
+  const all = errors.join("\n");
+  const wait = (finding: string, checks: number, status: SiteStatus = "down"): Verdict => ({ status: "unchecked", findings: [finding], settle: { status, checks } });
+  if (dns === "offline" || /proxy|tunnel|ENETUNREACH|ENETDOWN|EAI_AGAIN/i.test(all)) return { status: "unchecked", findings: ["Could not be checked from this network"], offline: true };
+  if (dns === "gone") return wait("The domain does not lead anywhere", 2);
+  if (/ENOTFOUND/.test(all) && !/CERT|certificate|ALTNAME|ECONN|HTTP \d|timeout|abort/i.test(all)) return wait("The domain has a fault in its settings, so the site cannot be found", 3);
+  if (/CERT|certificate|SELF_SIGNED|ALTNAME/i.test(all)) return wait("Browsers block it with a security certificate warning", 2);
+  const http = /HTTP (\d+)/.exec(all)?.[1];
+  if (http && /^(502|503|504|52\d)$/.test(http)) return wait(`The site is unavailable (error ${http})`, 3);
+  if (http) return wait(`The home page returns error ${http}`, 2);
+  if (/ECONNREFUSED/i.test(all) && !/ECONNRESET|timeout|abort/i.test(all)) return wait("The server refuses connections", 2);
+  if (/timeout|abort/i.test(all)) return wait("The server does not answer", 3);
+  if (/ECONNRESET|socket|EPROTO|SSL|TLS/i.test(all)) return wait("The server breaks off the connection", 3, "unclear");
+  return wait("The check failed for an unknown reason", 3, "unclear");
+}
+
+const twin = (host: string) => (host.startsWith("www.") ? host.slice(4) : `www.${host}`);
+
+/** Opens a site the way a visitor might: https, then with or without www, then http, then its front page if a listed subpage is gone. */
+export async function checkSite(address: string, business?: Business): Promise<SiteResult> {
   let u: URL;
   try { u = new URL(/^https?:\/\//i.test(address) ? address : `https://${address}`); }
-  catch { return { status: "unchecked", findings: ["The website address is not valid"], httpStatus: null, finalUrl: null }; }
+  catch { return { status: "unlisted", findings: ["The listed website address is not valid"], httpStatus: null, finalUrl: null }; }
+  const at = (scheme: string, host: string, path = true) => { const v = new URL(u); v.protocol = scheme; v.hostname = host; if (!path) { v.pathname = "/"; v.search = ""; } return v.href; };
+  const host = u.hostname, other = isIP(host) ? host : twin(host);
+  const deep = u.pathname !== "/";
+  const tries = [...new Set([at("https:", host), at("https:", other), at("http:", host), at("http:", other), ...(deep ? [at("https:", host, false), at("http:", host, false)] : [])])];
   const errors: string[] = [];
-  for (const scheme of ["https:", "http:"]) {
-    u.protocol = scheme;
+  let httpStatus: number | null = null, slow = 0;
+  for (const url of tries) {
+    if (slow >= 2) break;
     try {
-      const r = await get(u.href);
+      const r = await get(url);
       const base = { httpStatus: r.status, finalUrl: r.url };
       if (r.known || r.status === null) return { ...base, ...(r.known ?? { status: "unchecked", findings: [] }) };
-      if ([401, 403, 407, 429].includes(r.status)) return { ...base, status: "unchecked", findings: ["The site blocks automatic checks, so look at it by hand"] };
-      if (r.status >= 400) {
-        if (scheme === "https:") { errors.push(`HTTP ${r.status}`); continue; }
-        return { ...base, status: "down", findings: [`The home page returns error ${r.status}`] };
-      }
-      return { ...base, ...analyse(r.html, r.url) };
+      if ([401, 403, 405, 406, 407, 429].includes(r.status)) return { ...base, status: "unclear", findings: ["The site is online but refuses automatic checks, so its age could not be judged"] };
+      if (r.status >= 400) { httpStatus = r.status; errors.push(`HTTP ${r.status}`); continue; }
+      const verdict = analyse(r.html, r.url, undefined, business);
+      if (new URL(url).hostname !== host && errors.length && verdict.status !== "down")
+        verdict.findings.push(`Opens only ${other.startsWith("www.") ? "with" : "without"} www in front, so the listed address fails`);
+      return { ...base, ...verdict };
     } catch (e) {
-      if (e instanceof RefusedAddress) return { status: "unchecked", findings: [e.message], httpStatus: null, finalUrl: null };
+      if (e instanceof RefusedAddress) return { status: "unlisted", findings: ["The listed website address does not lead to a public site"], httpStatus: null, finalUrl: null };
       errors.push(errorCode(e));
+      if (/timeout|abort/i.test(errors.at(-1)!)) slow++;
     }
   }
-  return { ...classifyFailure(errors), httpStatus: null, finalUrl: null };
+  const dns = errors.some((e) => /ENOTFOUND/.test(e)) && !errors.some((e) => /HTTP \d|CERT|ALTNAME|ECONN/i.test(e))
+    ? await publicLookup(host).then(async (a) => (a === "gone" && other !== host ? publicLookup(other) : a)) : null;
+  return { ...classifyFailure(errors, dns), httpStatus, finalUrl: null };
+}
+
+/** Addresses the business would most likely use, such as "Salons Zīle" at salonszile.lv, salons-zile.lv or zile.lv. */
+export function likelyHosts(name: string): string[] {
+  const own = /\b([a-z0-9-]{3,}\.(?:lv|com|eu))\b/.exec(fold(name))?.[1];
+  const words = (fold(name.split(/[|/(]| - /)[0]).match(/[a-z0-9]+/g) ?? []).filter((w) => w !== "sia" && w !== "un" && w !== "and");
+  const rare = words.filter((w) => !COMMON.has(w));
+  const names = [words.join(""), words.join("-"), rare.join(""), rare.join("-")].filter((s) => s.length >= 4 && s.length <= 40);
+  return [...new Set([...(own ? [own] : []), ...names.map((n) => `${n}.lv`), ...names.slice(0, 1).map((n) => `${n}.com`)])].slice(0, 6);
+}
+
+/** Looks for a website that the listing does not mention. Only a page showing the same phone or email counts as a match. */
+export async function findSite(business: Business): Promise<{ website: string | null; tried: string[]; offline?: boolean }> {
+  const proof = { ...business, name: "" };
+  const tried = likelyHosts(business.name);
+  for (const host of tried) {
+    const found = await lookup(host).then(() => true, (e) => (e.code === "ENOTFOUND" ? false : null));
+    if (!found) continue;
+    for (const scheme of ["https", "http"]) {
+      try {
+        const r = await get(`${scheme}://${host}/`);
+        if (r.known || r.status !== 200) break;
+        if (mentionsBusiness(r.html, proof)) return { website: new URL(r.url).origin, tried };
+        const contact = read(r.html).tags.find((t) => t.name === "a" && /kontakt|contact|sazin/i.test(t.attrs.href ?? ""))?.attrs.href;
+        if (contact && URL.canParse(contact, r.url)) {
+          const c = await get(new URL(contact, r.url).href);
+          if (!c.known && c.status === 200 && mentionsBusiness(c.html, proof)) return { website: new URL(r.url).origin, tried };
+        }
+        break;
+      } catch {}
+    }
+  }
+  return { website: null, tried, offline: tried.length > 0 && !(await online()) };
 }
