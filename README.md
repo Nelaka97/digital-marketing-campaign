@@ -29,7 +29,7 @@ The app has one shared password (`DASHBOARD_PASSWORD`, user name `leads`). It is
 | `npm run check-sites` | Opens each unchecked website, and looks for a website for each lead without one. Stop it at any time and run it again to carry on. |
 | `npm run check-sites -- --retry` | Opens the failing sites again, an hour or more after their last check. |
 | `npm run check-sites -- --all --sector=pets` | Checks leads again that already have a result, after a change to the checker. Leave out `--sector` or use `--city=Rīga` for another part. Verdicts you set by hand stay. |
-| `npm run report -- data/leads.csv` | Counts leads by city, category and status. With a file name, also writes the ones worth a pitch. |
+| `npm run report -- data/leads.csv` | Counts leads by city, category and status. With a file name, also writes the ones worth a pitch, the strongest first. Confirmed leads and "Probably no website" are counted apart. |
 | `npm run verdicts -- data/verdicts.json` | Records what a person found out. Automatic checks never replace these. |
 | `python3 scripts/build_map.py <release>` | Draws the base maps that are missing in `public/maps`. |
 | `npm test`, `npm run lint`, `npm run typecheck` | Checks. |
@@ -55,6 +55,12 @@ After changing `db/schema.ts`, run `npm run db:generate` and `npm run db:migrate
 | Probably closed | The website is dead and the map data also doubts the business is open, or a person found that it closed. |
 | Can't confirm | The site refuses automatic checks, it mentions neither the business nor Latvia, or a person could not settle it. The reason is on the lead. |
 | Website fine | Nothing to sell, as far as a check can tell. |
+
+## How leads are ranked
+
+The list starts with the strongest leads, and each one says why it ranks where it does. No website and a dead website rank highest, then sites with several signs of age. A site whose only fault is the missing secure connection may still look modern, so it ranks lower. "Probably no website" is not confirmed: there, businesses that are surely open and have a phone and an email come first. The points are in `strength` in `lib/leads.ts`.
+
+"Confirmed leads" are the first three statuses above.
 
 ## How a website is judged
 

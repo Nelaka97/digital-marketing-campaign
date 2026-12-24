@@ -127,7 +127,7 @@ export function Workspace({ start }: { start: Values }) {
         <h1><i><MapPin aria-hidden size={20} /></i>Latvia leads</h1>
         <label className="search">
           <Search aria-hidden size={18} />
-          <input ref={search} type="search" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Search name, street, phone or note" aria-label="Search leads" />
+          <input ref={search} type="search" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Search name, street or phone" aria-label="Search leads" />
           <kbd aria-hidden>/</kbd>
         </label>
         <Filters filters={filters} counts={counts ?? null} onChange={change} />
@@ -150,7 +150,7 @@ export function Workspace({ start }: { start: Values }) {
       </section>
 
       <main aria-busy={!data}>
-        {filtered && counts && <p className="result">{counts.shown.toLocaleString("en-GB")} of {counts.total.toLocaleString("en-GB")} leads <button className="link" onClick={clear}>Clear filters</button></p>}
+        {filtered && counts && <p className="result">{counts.shown.toLocaleString("en-GB")} of {counts.total.toLocaleString("en-GB")} businesses <button className="link" onClick={clear}>Clear filters</button></p>}
         {failed ? (
           <div className="empty"><h2>The leads did not load</h2><p>Check that the database is running, then try again.</p><button className="primary" onClick={refresh}>Try again</button></div>
         ) : !data || !counts ? <div className="empty"><p>Loading leads</p></div>

@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState, useTransition, type ReactNode
 import { checkWebsite, deleteLead, loadLead, saveLead } from "@/app/actions";
 import type { Lead, StageEvent } from "@/db/schema";
 import { CITY_NAMES, SECTOR_LABEL, SECTORS, SITE_LABEL, SITE_STATUSES, STAGE_LABEL, STAGES, type Stage } from "@/lib/constants";
+import type { LeadRow } from "@/lib/leads";
+import { grade } from "@/lib/strength";
 import type { Filters } from "@/lib/leads";
 import { place } from "./lead-list";
 import type { Move } from "./workspace";
@@ -18,7 +20,7 @@ const googleMaps = (l: Lead) => `https://www.google.com/maps/search/?${new URLSe
 
 export function LeadDrawer({ id, start, onClose, onMove, onOpen, onChange, say, children }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
-  const [lead, setLead] = useState<Lead | undefined>();
+  const [lead, setLead] = useState<(Lead & Pick<LeadRow, "finding" | "strength" | "signs">) | undefined>();
   const [history, setHistory] = useState<StageEvent[]>([]);
   const [missing, setMissing] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
@@ -37,7 +39,7 @@ export function LeadDrawer({ id, start, onClose, onMove, onOpen, onChange, say, 
   }, [id]);
   useEffect(() => { reload(); }, [reload]);
   const changed = async () => { onChange(); await reload(); };
-  const move = async (to: Stage) => { if (!lead) return; setLead({ ...lead, stage: to }); onMove({ ...lead, finding: lead.findings[0] ?? null }, to); };
+  const move = async (to: Stage) => { if (!lead) return; setLead({ ...lead, stage: to }); onMove(lead, to); };
 
   const copy = async (text: string) => {
     try { await navigator.clipboard.writeText(text); setCopied(text); setTimeout(() => setCopied(null), 1600); }
@@ -71,7 +73,7 @@ export function LeadDrawer({ id, start, onClose, onMove, onOpen, onChange, say, 
             {STAGES.map((s) => <button key={s} data-stage={s} aria-pressed={s === lead.stage} data-past={STAGES.indexOf(s) < STAGES.indexOf(lead.stage) && lead.stage !== "lost" && s !== "lost"} onClick={() => move(s)}>{STAGE_LABEL[s]}</button>)}
           </div>
           <section className={`verdict ${lead.siteStatus}`} aria-live="polite">
-            <h3><i className="dot" />{SITE_LABEL[lead.siteStatus]}</h3>
+            <h3><i className="dot" />{SITE_LABEL[lead.siteStatus]}{grade(lead) && <em className="grade" data-grade={grade(lead)}>{grade(lead)}</em>}</h3>
             {lead.findings.length > 0 && <ul>{lead.findings.map((f) => <li key={f}>{f}</li>)}</ul>}
             <p>{lead.siteCheckedAt ? `Checked ${when(lead.siteCheckedAt)}` : "No check has run yet"}{lead.siteByHand && ". Set by a person, so automatic checks leave it alone"}{lead.confidence !== null && lead.confidence < 0.7 && ". The map data is not sure that this business is still open"}</p>
             <div className="row">

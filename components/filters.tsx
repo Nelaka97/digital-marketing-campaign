@@ -1,7 +1,7 @@
 "use client";
 import { ChevronDown, Layers, MapPin } from "lucide-react";
 import type { Counts, Filters as Values } from "@/lib/leads";
-import { CITY_NAMES, SECTOR_LABEL, SECTORS } from "@/lib/constants";
+import { CITY_NAMES, CONFIRMED, SECTOR_LABEL, SECTORS } from "@/lib/constants";
 
 type Props = { filters: Values; counts: Counts | null; onChange: (f: Partial<Values>) => void };
 
@@ -23,7 +23,7 @@ export function Filters({ filters, counts, onChange }: Props) {
           {SECTORS.map((s) => <option key={s} value={s}>{SECTOR_LABEL[s]}{n(counts?.sector, s)}</option>)}
         </select><ChevronDown aria-hidden size={14} />
       </label>
-      <button className="chip" aria-pressed={filters.site === "leads"} onClick={() => onChange({ site: filters.site === "leads" ? undefined : "leads" })}>Worth a pitch</button>
+      <button className="chip" aria-pressed={filters.site === "leads"} onClick={() => onChange({ site: filters.site === "leads" ? undefined : "leads" })}>Confirmed leads{counts && ` (${CONFIRMED.reduce((a, s) => a + (counts.site[s] ?? 0), 0).toLocaleString("en-GB")})`}</button>
     </div>
   );
 }

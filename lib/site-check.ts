@@ -66,7 +66,7 @@ const COMMON = new Set(("kafejnica restorans bistro bars salons studija centrs k
   + "viesnica hotel hostel apartments restaurant cafe coffee beauty studio salon clinic service center latvia latvija riga rigas jurmala jurmalas liepaja liepajas jelgava jelgavas daugavpils "
   + "privatprakse prakse veikals ziedu ziedi frizetava masaza fitness sporta klubs auto dental pizza kebab sushi house nams iela the and par sia "
   + "veterinara veterinarija veterinary zooveikals aptieka masazas slimnica poliklinika imanta imantas purvciems plavnieki ziepniekkalns agenskalns jugla teika mezciems kengarags zolitude "
-  + "bolderaja sarkandaugava vecmilgravis akropole origo alfa spice").split(" "));
+  + "bolderaja sarkandaugava vecmilgravis akropole origo alfa spice veselibas gimenes arsta arsts arstu prakses masazas ednica picerija pirts pirtis nagu manikirs matu mebelu remonts riepas riepu carwash fizioterapijas barbershop massage").split(" "));
 
 /** Does the page show the phone, the email, or the distinctive part of the name? */
 export function mentionsBusiness(html: string, business: Business) {

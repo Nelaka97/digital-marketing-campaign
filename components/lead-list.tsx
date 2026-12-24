@@ -1,5 +1,6 @@
 import type { LeadRow } from "@/lib/leads";
 import { SECTOR_LABEL, SITE_LABEL } from "@/lib/constants";
+import { grade, why } from "@/lib/strength";
 import { StagePicker } from "./stage-picker";
 import type { Move } from "./workspace";
 
@@ -18,7 +19,7 @@ export function LeadList({ leads, hover, selected, withCity, onHover, onOpen, on
             <button className="name" onClick={() => onOpen(l.id)} onFocus={() => onHover(l.id)} onBlur={() => onHover(null)}>{l.name}</button>
             <span>{place(l, withCity)}</span>
           </div>
-          <div className="site"><b><i className={`dot ${l.siteStatus}`} />{SITE_LABEL[l.siteStatus]}</b><span title={l.finding ?? undefined}>{l.finding ?? l.website?.replace(/^https?:\/\/(www\.)?|\/$/g, "")}</span></div>
+          <div className="site"><b><i className={`dot ${l.siteStatus}`} />{SITE_LABEL[l.siteStatus]}{grade(l) && <em className="grade" data-grade={grade(l)}>{grade(l)}</em>}</b><span title={why(l) ?? l.finding ?? undefined}>{why(l) ?? l.finding ?? l.website?.replace(/^https?:\/\/(www\.)?|\/$/g, "")}</span></div>
           <div className="contact"><b>{l.phone ?? "No phone"}</b><span>{l.email ?? "No email"}</span></div>
           <StagePicker lead={l} onMove={onMove} />
         </li>
