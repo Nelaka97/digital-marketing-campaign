@@ -3,11 +3,12 @@ import { Columns3, List, MapPin, Plus, Search, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
 import { setStage } from "@/app/actions";
 import type { Lead } from "@/db/schema";
-import { SITE_LABEL, SITE_STATUSES, STAGE_LABEL, STAGES, type SiteStatus, type Stage } from "@/lib/constants";
+import { STAGE_LABEL, type SiteStatus, type Stage } from "@/lib/constants";
 import { Board } from "./board";
 import { CityMap } from "./city-map";
 import { LeadDrawer } from "./lead-drawer";
 import { LeadList } from "./lead-list";
+import { Overview } from "./overview";
 
 export type Move = (lead: Lead, to: Stage) => void;
 type Toast = { text: string; undo?: () => void };
@@ -80,7 +81,7 @@ export function Workspace({ leads: saved }: { leads: Lead[] }) {
   return (
     <div className="app" data-view={view}>
       <header className="top">
-        <h1><MapPin aria-hidden size={22} />Riga leads</h1>
+        <h1><i><MapPin aria-hidden size={20} /></i>Riga leads</h1>
         <label className="search">
           <Search aria-hidden size={18} />
           <input ref={search} type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, street, phone or note" aria-label="Search leads" />
@@ -93,24 +94,18 @@ export function Workspace({ leads: saved }: { leads: Lead[] }) {
         <button className="primary" onClick={() => setOpen("new")}><Plus aria-hidden size={18} /><span>Add lead</span></button>
       </header>
 
+      <Overview bySite={bySite} byStage={byStage} site={site} stage={view === "list" ? stage : null}
+        onSite={(s) => setSite(site === s ? null : s)}
+        onStage={(s) => {
+          if (view === "list") setStageFilter(stage === s ? null : s);
+          else document.getElementById(`stage-${s}`)?.scrollIntoView({ inline: "start", block: "nearest", behavior: "smooth" });
+        }} />
+
       <section className="map-side" aria-label="Map of leads">
         <CityMap leads={shown} hover={hover} selected={current?.id ?? null} onHover={setHover} onOpen={setOpen} />
-        <div className="legend" role="group" aria-label="Filter by website status">
-          {SITE_STATUSES.map((s) => (
-            <button key={s} aria-pressed={site === s} onClick={() => setSite(site === s ? null : s)}>
-              <i className={`dot ${s}`} />{SITE_LABEL[s]}<b>{bySite[s] ?? 0}</b>
-            </button>
-          ))}
-        </div>
       </section>
 
       <main>
-        {view === "list" && (
-          <div className="stages" role="group" aria-label="Filter by stage">
-            <button aria-pressed={!stage} onClick={() => setStageFilter(null)}>All<b>{Object.values(byStage).reduce((a, b) => a + b, 0)}</b></button>
-            {STAGES.map((s) => <button key={s} aria-pressed={stage === s} onClick={() => setStageFilter(stage === s ? null : s)}>{STAGE_LABEL[s]}<b>{byStage[s] ?? 0}</b></button>)}
-          </div>
-        )}
         {filtered && <p className="result">{shown.length} of {leads.length} leads <button className="link" onClick={clear}>Clear filters</button></p>}
         {!leads.length ? (
           <div className="empty"><h2>No leads yet</h2><p>Add one by hand, or import a file with npm run import.</p><button className="primary" onClick={() => setOpen("new")}>Add lead</button></div>
