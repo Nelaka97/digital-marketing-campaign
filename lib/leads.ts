@@ -7,23 +7,30 @@ import { checkSite, distinctive, findSite, fold, showsContact, sitePages, type B
 export type Filters = { id?: number; q?: string; city?: string; sector?: string; site?: SiteStatus | "leads"; stage?: Stage };
 export type Counts = { total: number; shown: number; city: Record<string, number>; sector: Record<string, number>; site: Record<string, number>; stage: Record<string, number> };
 /** Findings that show an old site, without the notes. */
-export const signs = sql<number>`(select count(*)::int from unnest(${leads.findings}) f where f !~ '^(No description for|Shares the website|Opens only|The map data|It shares its)')`;
+export const signs = sql<number>`(select count(*)::int from unnest(${leads.findings}) f where f !~ '^(No description for|Shares the website|Opens only|The listed page|The map data|It shares its)')`;
 /** How good a lead is, from 0 to about 115. A site whose only fault is the missing secure connection may still look modern, so it
- *  ranks below one with several signs of age. A business that is easy to reach and surely open goes first. A branch goes after its parent. */
+ *  ranks below one with several signs of age. Many businesses with a dead website have closed, so those rank high only once a person saw
+ *  that the business is active. A business that is easy to reach and surely open goes first. A branch goes after its parent. */
 export const strength = sql<number>`case when ${leads.siteStatus} not in ('none', 'down', 'outdated', 'unlisted') then 0 else greatest(1,
-  case ${leads.siteStatus} when 'none' then 100 when 'down' then 85 when 'unlisted' then 35
+  case ${leads.siteStatus} when 'none' then 100 when 'down' then 60 when 'unlisted' then 35
     else case when ${signs} >= 3 then 90 when ${signs} = 2 then 80 when exists (select 1 from unnest(${leads.findings}) f where f like 'No secure connection%') then 40 else 65 end end
   + case when ${leads.phone} is null then 0 when ${leads.siteStatus} = 'unlisted' then 6 else 4 end
   + case when ${leads.email} is null then 0 when ${leads.siteStatus} = 'unlisted' then 6 else 4 end
-  + case when coalesce(${leads.confidence}, 1) >= 0.895 then 7 when coalesce(${leads.confidence}, 1) < 0.695 then -15 else 0 end
+  + case when ${leads.active} then case ${leads.siteStatus} when 'down' then 35 else 10 end when not ${leads.active} then -60
+      when coalesce(${leads.confidence}, 1) >= 0.895 then 7 when coalesce(${leads.confidence}, 1) < 0.695 then -15 else 0 end
   + case when ${leads.siteStatus} = 'unlisted' and ${leads.facebook} is not null then 4 else 0 end
   + case when ${leads.siteOf} is not null then -25 else 0 end
   + case when exists (select 1 from unnest(${leads.findings}) f where f like 'It shares its %' or f like '%Check whether this is a branch%') then -15 else 0 end) end`;
+/** Between equally strong leads: seen active, more signs of an old site, more ways to reach them, then the surest and freshest map data. */
+const ties = [sql`${leads.active} desc nulls last`, desc(sql`case when ${leads.siteStatus} = 'outdated' then ${signs} else 0 end`),
+  desc(sql`num_nonnulls(${leads.phone}, ${leads.email}, ${leads.facebook})`), desc(sql`coalesce(${leads.confidence}, 0)`), desc(leads.branches), sql`${leads.sourceDate} desc nulls last`];
+/** The order of the list and of the exported file. Businesses without a pitch follow in the order of the site_status enum. */
+export const ranking = [desc(sql`strength`), leads.siteStatus, ...ties, asc(leads.name), asc(leads.id)];
 /** What a list row and a board card show. The drawer loads the rest. */
 const row = {
   id: leads.id, name: leads.name, sector: leads.sector, category: leads.category, city: leads.city, address: leads.address, lat: leads.lat, lng: leads.lng,
   phone: leads.phone, email: leads.email, website: leads.website, siteStatus: leads.siteStatus, stage: leads.stage, branches: leads.branches,
-  confidence: leads.confidence, siteOf: leads.siteOf, strength: strength.mapWith(Number).as("strength"), signs: signs.mapWith(Number).as("signs"),
+  confidence: leads.confidence, siteOf: leads.siteOf, active: leads.active, strength: strength.mapWith(Number).as("strength"), signs: signs.mapWith(Number).as("signs"),
   finding: sql<string | null>`${leads.findings}[1]`,
 };
 export type LeadRow = Pick<Lead, Exclude<keyof typeof row, "finding" | "strength" | "signs">> & { finding: string | null; strength: number; signs: number };
@@ -43,10 +50,10 @@ const where = (f: Filters) => and(
   f.site === "leads" ? inArray(leads.siteStatus, CONFIRMED) : f.site ? eq(leads.siteStatus, f.site) : undefined, f.stage ? eq(leads.stage, f.stage) : undefined,
 );
 
-/** Best opportunity first. The rest follow in the order of the site_status enum, and businesses that are surely open go before doubtful ones. */
+/** Best opportunity first. */
 export const listLeads = (f: Filters, limit: number, offset = 0): Promise<LeadRow[]> =>
   db.select(row).from(leads).where(where(f))
-    .orderBy(desc(sql`strength`), leads.siteStatus, desc(sql`round(coalesce(${leads.confidence}, 1)::numeric, 1)`), leads.name, leads.id).limit(limit).offset(offset);
+    .orderBy(...ranking).limit(limit).offset(offset);
 
 /** [id, lat, lng, position in SITE_STATUSES] for each lead on the map. Arrays keep thousands of pins small. */
 export async function listPins(f: Filters): Promise<[number, number, number, number][]> {
@@ -90,7 +97,7 @@ export async function moveStage(id: number, to: Stage) {
   });
 }
 
-export type LeadValues = Pick<Lead, "name" | "sector" | "category" | "city" | "address" | "phone" | "email" | "website" | "facebook" | "notes" | "siteStatus">;
+export type LeadValues = Pick<Lead, "name" | "sector" | "category" | "city" | "address" | "phone" | "email" | "website" | "facebook" | "notes" | "siteStatus" | "active" | "activity">;
 
 /** Saves the lead form. A new website address clears the old verdict, unless the person picked a status in the same save.
  *  A picked status is the person's own verdict, and picking "Not checked yet" hands the lead back to the checker. */
